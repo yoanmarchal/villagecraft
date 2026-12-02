@@ -24,7 +24,6 @@ const SETTINGS: RenderSettings = {
   roofBaseColor: '#c85a3f',
   spireColor: '#56606c',
   windowStoneRoughness: 0.85,
-  quoinMargin: 0.2,
   quoinRoughness: 0.9,
   ridgeY: 0.22,
   towerR: 0.5,

@@ -63,7 +63,7 @@ export function isQuoinProtected(
 
 // En dessous de ce rayon, le coin est considéré "carré" : pierres d'angle
 // en harpe (longue sur une face, courte sur l'autre, en alternance) ; au-delà,
-// une colonne de pierres posées sur l'arc.
+// il est arrondi et n'a pas de chaînage.
 const SHARP_CORNER_RADIUS = 0.2;
 
 // ── Chaînages d'angle ─────────────────────────────────────────────────────
@@ -82,38 +82,36 @@ const QUOIN_GROUPS: ReadonlyArray<[number, number]> = [
  */
 const QUOIN_LONG = 0.18;
 const QUOIN_SHORT = 0.1;
-/** Pierre d'angle sur un coin arrondi : largeurs alternées, épaisseur. */
-const ARC_QUOIN_WIDE = 0.11;
-const ARC_QUOIN_NARROW = 0.075;
-const ARC_QUOIN_DEPTH = 0.06;
 /** Saillie des chaînages : en avant du parement (pierres saillantes de 2,4 cm au plus). */
 const QUOIN_PROTRUSION = 0.034;
 /** En deçà, une jonction arrondie n'est qu'une entaille : pas de chaînage. */
 const GROOVE_MIN_RADIUS = 0.05;
 
 /** Une pierre de chaînage : coin, hauteur (repère cellule) et sa forme. */
-export type QuoinStone = { dx: -1 | 1; dz: -1 | 1; y0: number; y1: number } & (
-  | { kind: 'square'; lenX: number; lenZ: number }
-  | { kind: 'arc'; radius: number; phi: number; width: number }
-);
+export interface QuoinStone {
+  dx: -1 | 1;
+  dz: -1 | 1;
+  y0: number;
+  y1: number;
+  lenX: number;
+  lenZ: number;
+}
 
-/** Un coin qui reçoit un chaînage : angle carré, ou colonne sur l'arc (angle `phi` depuis l'axe X). */
+/** Un coin qui reçoit un chaînage. */
 interface QuoinCorner {
   dx: -1 | 1;
   dz: -1 | 1;
-  arc: boolean;
-  radius: number;
-  phi: number;
 }
 
 /**
  * Coins chaînés d'une cellule de mur : angles saillants du bâtiment (aucune
- * voisine de côté) et fond des gorges des jonctions arrondies — pas les
+ * voisine de côté) vifs ou presque (rayon < `SHARP_CORNER_RADIUS`) — pas les
  * jonctions d'une façade droite, où ils redessinaient la grille des cases,
- * ni les angles rentrants. Les tours n'en ont pas.
+ * ni les angles rentrants. Un coin vraiment arrondi n'a pas de chaînage : ni
+ * sur l'arc, ni au fond des gorges. Les tours n'en ont pas.
  */
 function quoinCorners(ctx: CellContext): QuoinCorner[] {
-  const { cell, lookup, isIsolated, radii, settings } = ctx;
+  const { cell, lookup, isIsolated, radii } = ctx;
   if (isIsolated) return [];
   const has = (dx: number, dz: number) => hasOccupiedCell(lookup, cell.x + dx, cell.y, cell.z + dz);
   const corners: QuoinCorner[] = [];
@@ -121,11 +119,13 @@ function quoinCorners(ctx: CellContext): QuoinCorner[] {
     const sideX = has(dx, 0);
     const sideZ = has(0, dz);
     const radius = radii[corner];
+    // Coin vraiment arrondi : pas de pierres d'angle (en deçà, l'angle passe pour vif).
+    if (radius >= SHARP_CORNER_RADIUS) continue;
     const convex = !sideX && !sideZ;
+    // Gorge d'une jonction arrondie : pas de chaînage non plus.
     const groove = sideX !== sideZ && !has(dx, dz) && radius > GROOVE_MIN_RADIUS;
-    if (!convex && !groove) continue;
-    const arc = groove || radius >= SHARP_CORNER_RADIUS;
-    corners.push({ dx, dz, arc, radius, phi: arc ? arcQuoinAngle(radius, settings.quoinMargin) : 0 });
+    if (!convex || groove) continue;
+    corners.push({ dx, dz });
   }
   return corners;
 }
@@ -137,12 +137,11 @@ function quoinCorners(ctx: CellContext): QuoinCorner[] {
  * cellule d'étage `storey`.
  */
 function quoinStone(corner: QuoinCorner, fromRow: number, toRow: number, index: number, storey: number): QuoinStone {
-  const { dx, dz, arc, radius, phi } = corner;
+  const { dx, dz } = corner;
   const odd = ((index % 2) + 2) % 2 === 1;
   const y0 = courseBed(fromRow) - storey - 0.5 + QUOIN_JOINT / 2;
   const y1 = courseBed(toRow) - storey - 0.5 - QUOIN_JOINT / 2;
-  if (arc) return { dx, dz, y0, y1, kind: 'arc', radius, phi, width: odd ? ARC_QUOIN_NARROW : ARC_QUOIN_WIDE };
-  return { dx, dz, y0, y1, kind: 'square', lenX: odd ? QUOIN_SHORT : QUOIN_LONG, lenZ: odd ? QUOIN_LONG : QUOIN_SHORT };
+  return { dx, dz, y0, y1, lenX: odd ? QUOIN_SHORT : QUOIN_LONG, lenZ: odd ? QUOIN_LONG : QUOIN_SHORT };
 }
 
 /**
@@ -175,12 +174,8 @@ export function plinthQuoinStones(ctx: CellContext): QuoinStone[] {
   if (!groundAt || cell.y !== 0) return [];
   const stones: QuoinStone[] = [];
   for (const corner of quoinCorners(ctx)) {
-    const { dx, dz, arc, radius, phi } = corner;
-    // Terrain au pied du chaînage : à l'angle, ou sous la colonne posée sur l'arc.
-    const [gx, gz] = arc
-      ? [dx * (0.5 - radius + radius * Math.cos(phi)), dz * (0.5 - radius + radius * Math.sin(phi))]
-      : [dx * 0.5, dz * 0.5];
-    const bottom = groundAt(gx, gz) - QUOIN_BURY;
+    // Terrain au pied du chaînage, à l'angle.
+    const bottom = groundAt(corner.dx * 0.5, corner.dz * 0.5) - QUOIN_BURY;
     // Pas de soubassement visible à cet angle.
     if (bottom > -0.5 - 0.004 - QUOIN_BURY) continue;
     // Groupes de deux assises sous le niveau 0, du haut vers le bas.
@@ -196,29 +191,6 @@ export function plinthQuoinStones(ctx: CellContext): QuoinStone[] {
   return stones;
 }
 
-/**
- * Angle (depuis l'axe X, vers Z) de la colonne de chaînage sur l'arc d'un
- * coin : au milieu de la plage où ses pierres ne débordent pas de la marge
- * d'angle (`quoinMargin`) sur l'une ou l'autre face.
- *
- * Le retrait d'un point de l'arc dépend de phi sur DEUX faces à la fois :
- * vers la face Z, r − (r + saillie)·cos φ, qui grandit avec φ ; vers la face
- * X, r − (r + saillie)·sin φ, qui grandit quand φ diminue — d'où les deux
- * plafonds. À rayon élevé, sans eux, les pierres plongeaient loin dans les
- * faces voisines, jusque sur les fenêtres.
- */
-function arcQuoinAngle(r: number, quoinMargin: number): number {
-  const budget = Math.max(0, quoinMargin - ARC_QUOIN_WIDE / 2);
-  let lo = 0.18;
-  let hi = 0.82;
-  if (r > budget) {
-    const v = Math.min(1, Math.max(-1, (r - budget) / (r + QUOIN_PROTRUSION)));
-    hi = Math.min(hi, Math.acos(v) / (Math.PI / 2));
-    lo = Math.max(lo, Math.asin(v) / (Math.PI / 2));
-  }
-  return ((lo + hi) / 2) * (Math.PI / 2);
-}
-
 /** Pierres d'angle (chaînages) d'une cellule de mur, en repère de la cellule. */
 export function quoinParts(ctx: CellContext, baseColor: string, stones = quoinStones(ctx)): Part[] {
   const { quoinRoughness } = ctx.settings;
@@ -232,39 +204,21 @@ export function quoinParts(ctx: CellContext, baseColor: string, stones = quoinSt
     const y = (y0 + y1) / 2;
     // Une pierre sur deux un rien plus claire ou plus foncée : la colonne se lit pierre à pierre.
     const color = varyColorBrightness(quoinColor, (Math.abs(Math.round(y * 37)) % 3) * 0.025 - 0.025);
-    if (stone.kind === 'square') {
-      const { lenX, lenZ } = stone;
-      parts.push(
-        part(
-          roundedBoxGeo(lenX, height, lenZ, 0.01, 2),
-          color,
-          mat,
-          xform([dx * (0.5 + QUOIN_PROTRUSION - lenX / 2), y, dz * (0.5 + QUOIN_PROTRUSION - lenZ / 2)]),
-        ),
-      );
-    } else {
-      // Sur l'arc du coin (quart de cercle de rayon r centré en (0,5 − r, 0,5 − r), signé par dx, dz).
-      const { radius, phi, width } = stone;
-      const nx = dx * Math.cos(phi);
-      const nz = dz * Math.sin(phi);
-      const reach = radius + QUOIN_PROTRUSION - ARC_QUOIN_DEPTH / 2;
-      parts.push(
-        part(
-          roundedBoxGeo(width, height, ARC_QUOIN_DEPTH, 0.01, 2),
-          color,
-          mat,
-          // Face avant (+Z local) sur la normale sortante, comme FACE_ROTATION_Y.
-          xform([dx * (0.5 - radius) + reach * nx, y, dz * (0.5 - radius) + reach * nz], [0, Math.atan2(nx, nz), 0]),
-        ),
-      );
-    }
+    const { lenX, lenZ } = stone;
+    parts.push(
+      part(
+        roundedBoxGeo(lenX, height, lenZ, 0.01, 2),
+        color,
+        mat,
+        xform([dx * (0.5 + QUOIN_PROTRUSION - lenX / 2), y, dz * (0.5 + QUOIN_PROTRUSION - lenZ / 2)]),
+      ),
+    );
   }
   return parts;
 }
 
 /**
- * Emprises des chaînages sur le parement de `face` (repère de la face, t
- * déroulé le long de l'arc des coins comme dans masonryParts) : le parement
+ * Emprises des chaînages sur le parement de `face` (repère de la face) : le parement
  * est taillé autour, avec de vrais joints, au lieu de passer derrière.
  */
 export function quoinHoles(ctx: CellContext, face: CellFace, stones = quoinStones(ctx)): MasonryHole[] {
@@ -277,21 +231,9 @@ export function quoinHoles(ctx: CellContext, face: CellFace, stones = quoinStone
     const onXFace = face === (dx > 0 ? 'right' : 'left');
     if (!onZFace && !onXFace) continue;
     const sign = alongX ? dx : dz;
-    let near: number;
-    let far: number;
-    if (stone.kind === 'square') {
-      // Longueur de la pierre le long de cette face, comptée depuis son nez saillant.
-      const length = onZFace ? stone.lenX : stone.lenZ;
-      near = 0.5 + QUOIN_PROTRUSION - length;
-      far = 0.6;
-    } else {
-      // Arc : t = (0,5 − r) + r·tour, le tour compté depuis le plat de la face.
-      const { radius, phi, width } = stone;
-      const turn = onZFace ? Math.PI / 2 - phi : phi;
-      const half = width / 2 / radius;
-      near = 0.5 - radius + radius * (turn - half);
-      far = 0.5 - radius + radius * (turn + half);
-    }
+    // Longueur de la pierre le long de cette face, comptée depuis son nez saillant.
+    const near = 0.5 + QUOIN_PROTRUSION - (onZFace ? stone.lenX : stone.lenZ);
+    const far = 0.6;
     holes.push({ t0: sign > 0 ? near : -far, t1: sign > 0 ? far : -near, y0, y1 });
   }
   return holes;

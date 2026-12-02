@@ -21,7 +21,6 @@ export function pickRenderSettings(state: RenderSettings): RenderSettings {
     spireColor: state.spireColor,
 
     windowStoneRoughness: state.windowStoneRoughness,
-    quoinMargin: state.quoinMargin,
     quoinRoughness: state.quoinRoughness,
 
     ridgeY: state.ridgeY,

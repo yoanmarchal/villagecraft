@@ -32,7 +32,7 @@ User decisions and past bugs that no test guards — details in the linked docs.
 - Stone relief stays real geometry: no shader bump or parallax for stones ([docs/exterior.md](docs/exterior.md)).
 - No painted roof pattern: tiles and slates are geometry.
 - Masonry beds must not run as straight lines (unequal courses, tall stones, `BED_SLACK`); joints as tight as possible (`MASONRY_JOINT`).
-- Quoins: continuous chains at salient corners and grooves only; no trim strip on `Wall` cells.
+- Quoins: continuous chains at square (or nearly square) salient corners only — none on rounded corners or grooves; no trim strip on `Wall` cells.
 - L stairs stay 0.3 wide (0.2 was too narrow) ([docs/interiors.md](docs/interiors.md)).
 - Keep `ColorGrade` rather than `BrightnessContrast` + `HueSaturation`, and noise after tone mapping ([docs/rendering.md](docs/rendering.md)).
 - Keep the `EffectComposer` key on the AO pass (Metal blit error) and `n8ao` out of the startup chunk.
