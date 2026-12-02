@@ -1,14 +1,14 @@
 /**
- * Décor du village : de quoi meubler l'herbe laissée libre entre et autour
- * des bâtiments — un puits en pierre dans chaque cour fermée, et alentour
- * charrettes, meules de foin, tas de bûches, tonneaux et caisses, buissons
- * et petits arbres.
+ * Décor du village : de quoi meubler les cases pavées laissées libres entre
+ * et autour des bâtiments — un puits en pierre dans chaque cour fermée, et
+ * alentour charrettes, meules de foin, tas de bûches, tonneaux et caisses,
+ * buissons et petits arbres. Partout dans la grille, même sans bâtiment.
  *
  * Purement décoratif et entièrement dérivé de la grille (hash des
  * coordonnées, jamais Math.random) : bâtir sur une case fait disparaître
- * son objet, comme les pavés. Rien n'est jamais posé sur une case bâtie ou
- * pavée (la rue reste libre), ni loin du village (l'herbe y reste nue, pour
- * laisser la place de construire sans fouillis).
+ * son objet, comme les pavés. Tout est posé SUR le pavage (`PAVING_TOP`),
+ * jamais sur une case bâtie ni dans une rue (`streetCells` : la rue qui
+ * longe les bâtiments reste libre).
  *
  * Les clics ne voient pas ces objets : ils passent par le plan invisible et
  * la grille de voxels (voxelRaycast.ts).
@@ -20,13 +20,11 @@ import type { CellLookup } from '../../utils/cellUtils';
 import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
-import { isGrassCell, pavedCells } from './pavingParts';
+import { isYardCell, PAVING_TOP, streetCells } from './pavingParts';
 import { slopeAt, type HeightFn } from './drape';
 import { HUMAN_SCALE } from '../../config/scale';
 
-/** Distance (Chebyshev, en cases) au pavage en deçà de laquelle l'herbe peut recevoir un objet. */
-const PROP_REACH = 2;
-/** Part des cases d'herbe éligibles qui reçoivent un objet. */
+/** Part des cases de cour qui reçoivent un objet. */
 const PROP_DENSITY = 0.34;
 /**
  * Terrain en pente : les objets restent d'aplomb, posés à la hauteur du sol
@@ -309,19 +307,14 @@ function trough(settings: RenderSettings): Part[] {
 
 /**
  * Cases qui reçoivent un puits : la case la plus centrale de chaque cour
- * fermée (zone d'herbe qui ne touche pas le bord de la grille) ; à défaut de
- * cour, la case d'herbe éligible la plus proche du centre du village.
+ * fermée (zone hors rue qui ne touche pas le bord de la grille) ; à défaut de
+ * cour, la case de cour la plus proche du centre du village (de la grille,
+ * sans bâtiment).
  */
-function wellCells(
-  grass: Set<string>,
-  eligible: Set<string>,
-  paved: Set<string>,
-  width: number,
-  depth: number,
-): Set<string> {
+function wellCells(yards: Set<string>, streets: Set<string>, width: number, depth: number): Set<string> {
   const wells = new Set<string>();
   const seen = new Set<string>();
-  for (const start of grass) {
+  for (const start of yards) {
     if (seen.has(start)) continue;
     // Zone d'herbe d'un seul tenant (4-connexe).
     const region: Array<[number, number]> = [];
@@ -339,7 +332,7 @@ function wellCells(
         [x, z + 1],
       ]) {
         const k = key(nx, nz);
-        if (grass.has(k) && !seen.has(k)) {
+        if (yards.has(k) && !seen.has(k)) {
           seen.add(k);
           queue.push(k);
         }
@@ -353,19 +346,23 @@ function wellCells(
     );
     wells.add(key(bx, bz));
   }
-  if (wells.size > 0 || paved.size === 0) return wells;
+  if (wells.size > 0) return wells;
 
   // Pas de cour fermée : un puits quand même, au plus près du cœur du village.
-  let cx = 0;
-  let cz = 0;
-  for (const k of paved) {
-    const [x, z] = k.split(',').map(Number);
-    cx += x / paved.size;
-    cz += z / paved.size;
+  let cx = (width - 1) / 2;
+  let cz = (depth - 1) / 2;
+  if (streets.size > 0) {
+    cx = 0;
+    cz = 0;
+    for (const k of streets) {
+      const [x, z] = k.split(',').map(Number);
+      cx += x / streets.size;
+      cz += z / streets.size;
+    }
   }
   let best: string | null = null;
   let bestDistance = Infinity;
-  for (const k of eligible) {
+  for (const k of yards) {
     const [x, z] = k.split(',').map(Number);
     const distance = Math.hypot(x - cx, z - cz) + hash3(x, z, 3) * 0.01; // départage stable
     if (distance < bestDistance) {
@@ -385,36 +382,31 @@ export function propsParts(
   groundOf?: (x: number, z: number) => HeightFn,
 ): Array<{ x: number; z: number; parts: Part[] }> {
   const { width, depth } = ground;
-  const paved = pavedCells(lookup, ground);
-  if (paved.size === 0) return [];
+  const streets = streetCells(lookup, ground);
 
-  // Herbe libre de la grille, et sa part proche du village.
-  const grass = new Set<string>();
-  const eligible = new Set<string>();
+  // Cases pavées hors des rues : tout ce qui peut recevoir un objet.
+  const yards = new Set<string>();
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
-      if (!isGrassCell(lookup, paved, x, z)) continue;
-      grass.add(key(x, z));
-      let near = false;
-      for (let dx = -PROP_REACH; dx <= PROP_REACH && !near; dx += 1) {
-        for (let dz = -PROP_REACH; dz <= PROP_REACH && !near; dz += 1) near = paved.has(key(x + dx, z + dz));
-      }
-      if (near) eligible.add(key(x, z));
+      if (isYardCell(lookup, streets, x, z)) yards.add(key(x, z));
     }
   }
 
-  const wells = wellCells(grass, eligible, paved, width, depth);
+  const wells = wellCells(yards, streets, width, depth);
   const result: Array<{ x: number; z: number; parts: Part[] }> = [];
   const place = (x: number, z: number, parts: Part[], matrix: THREE.Matrix4) => {
     // Dessinés pour une case de 2,8 m : posés à leur taille réelle (config/scale.ts).
     matrix.multiply(new THREE.Matrix4().makeScale(HUMAN_SCALE, HUMAN_SCALE, HUMAN_SCALE));
+    // Posés sur le pavage, pas dedans.
+    let lift = PAVING_TOP;
     const heightAt = groundOf?.(x, z);
     if (heightAt) {
       const px = matrix.elements[12];
       const pz = matrix.elements[14];
       const [sx, sz] = slopeAt(heightAt, px, pz);
-      matrix.premultiply(xform([0, heightAt(px, pz) - Math.hypot(sx, sz) * PROP_FOOT, 0]));
+      lift += heightAt(px, pz) - Math.hypot(sx, sz) * PROP_FOOT;
     }
+    matrix.premultiply(xform([0, lift, 0]));
     for (const p of parts) p.matrix.premultiply(matrix);
     // Puits, charrette, tas de bois… : un obstacle pour le promeneur.
     result.push({ x, z, parts: asObstacle(parts) });
@@ -425,7 +417,7 @@ export function propsParts(
     place(x, z, well(settings), xform([0, 0, 0], [0, hash3(x, z, 5) < 0.5 ? 0 : Math.PI / 2, 0]));
   }
 
-  for (const k of eligible) {
+  for (const k of yards) {
     if (wells.has(k)) continue;
     const [x, z] = k.split(',').map(Number);
     if (hash3(x, z, 7) >= PROP_DENSITY) continue;

@@ -1,7 +1,8 @@
 /**
- * Sol pavé : les cases vides au sol qui touchent un bâtiment (ruelles, rues,
- * passages sous les arches) reçoivent des pavés ; plus loin, l'herbe du
- * terrain reste visible. Calculé à chaque reconstruction, comme le reste.
+ * Sol pavé : toute case vide au sol de la grille reçoit des pavés — rues,
+ * passages sous les arches, cours et places ; hors de la grille, l'herbe du
+ * terrain. Le décor (propsParts.ts) se pose dessus, hors des rues. Calculé à
+ * chaque reconstruction, comme le reste.
  *
  * Chaque pavé est un vrai bloc aux arêtes arrondies (`stoneBlockGeo`, 12
  * sommets), posé à plat, bien d'aplomb : rangs réguliers en travers de la
@@ -34,6 +35,8 @@ const JOINT = 0.014;
 /** Hauteur d'un pavé au-dessus du sol : chacun la sienne. */
 const HEIGHT_MIN = 0.03;
 const HEIGHT_MAX = 0.044;
+/** Dessus du pavage (le plus haut des pavés) : le décor se pose à cette hauteur, jamais dedans. */
+export const PAVING_TOP = HEIGHT_MAX;
 /** Enfoncement dans le sol (évite un jour sous le pavé). */
 const SUNK = 0.006;
 /** Largeur de la lisière, côté herbe, où le pavage se défait ; part des pavés qui y manquent. */
@@ -84,12 +87,13 @@ const isBig = (column: number, row: number, r: number) => r % 2 === 0 && r < ROW
 const FLAT = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
 
 /**
- * Cases pavées ("x,z") : les cases vides au sol qui touchent un bâtiment,
- * diagonales comprises, et celles sous une arche.
+ * Rues ("x,z") : les cases vides au sol qui touchent un bâtiment, diagonales
+ * comprises, et celles sous une arche. Pavées comme le reste, mais le décor
+ * les laisse dégagées.
  */
-export function pavedCells(lookup: CellLookup, { width, depth }: { width: number; depth: number }): Set<string> {
+export function streetCells(lookup: CellLookup, { width, depth }: { width: number; depth: number }): Set<string> {
   const builtAt = (x: number, z: number) => hasOccupiedCell(lookup, x, 0, z);
-  const paved = new Set<string>();
+  const streets = new Set<string>();
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
       if (builtAt(x, z)) continue;
@@ -100,15 +104,26 @@ export function pavedCells(lookup: CellLookup, { width, depth }: { width: number
           nearBuilding = builtAt(x + dx, z + dz);
         }
       }
-      if (nearBuilding) paved.add(`${x},${z}`);
+      if (nearBuilding) streets.add(`${x},${z}`);
+    }
+  }
+  return streets;
+}
+
+/** Cases pavées ("x,z") : toutes les cases vides au sol de la grille. */
+export function pavedCells(lookup: CellLookup, { width, depth }: { width: number; depth: number }): Set<string> {
+  const paved = new Set<string>();
+  for (let x = 0; x < width; x += 1) {
+    for (let z = 0; z < depth; z += 1) {
+      if (!hasOccupiedCell(lookup, x, 0, z)) paved.add(`${x},${z}`);
     }
   }
   return paved;
 }
 
-/** La case est de l'herbe libre : ni pavée, ni bâtie, ni sous une arche (le décor s'y pose, propsParts.ts). */
-export function isGrassCell(lookup: CellLookup, paved: Set<string>, x: number, z: number): boolean {
-  return !paved.has(`${x},${z}`) && !hasOccupiedCell(lookup, x, 0, z) && !hasOccupiedCell(lookup, x, 1, z);
+/** La case reçoit du décor (propsParts.ts) : pavée, hors des rues — ni bâtie, ni sous une arche. */
+export function isYardCell(lookup: CellLookup, streets: Set<string>, x: number, z: number): boolean {
+  return !streets.has(`${x},${z}`) && !hasOccupiedCell(lookup, x, 0, z) && !hasOccupiedCell(lookup, x, 1, z);
 }
 
 export function pavingParts(

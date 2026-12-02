@@ -565,7 +565,7 @@ function collectVillageParts(
       collected.push(...placed);
     }
     if (cache) cache.paving = freshPaving;
-    // Décor de l'herbe libre près du village (puits, charrettes, foin…).
+    // Décor posé sur les pavés, hors des rues (puits, charrettes, foin…).
     for (const { x, z, parts } of propsParts(lookup, ground, settings, groundOf)) {
       const [wx, , wz] = toWorldPosition(x, 0, z);
       translation.makeTranslation(wx, 0, wz);
