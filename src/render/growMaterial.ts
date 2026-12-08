@@ -36,6 +36,12 @@ import {
 } from './surfaceDetail';
 
 export const POP_DURATION = 0.45;
+/**
+ * Distance (unités monde) au-delà de laquelle le détail fin est masqué : uniform
+ * partagé par tous les matériaux (le mur y perd sa teinte mortier), réglé par
+ * VillageMeshes depuis `detailMinPixels`.
+ */
+export const detailFarUniform = { value: 40 };
 /** Hauteur de chute des toits (en unités monde, ~1 par bloc) — "pas haut". */
 export const ROOF_DROP_HEIGHT = 0.6;
 /** Échelle de départ des murs — 0 (point) rendait le pop trop violent. */
@@ -169,6 +175,7 @@ function injectInterior(shader: THREE.WebGLProgramParametersWithUniforms, interi
  */
 function injectDetail(shader: THREE.WebGLProgramParametersWithUniforms, relief: ReliefUniforms): void {
   Object.assign(shader.uniforms, relief);
+  shader.uniforms.uDetailFar = detailFarUniform;
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',

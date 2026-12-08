@@ -39,6 +39,11 @@ export interface SkyFogState {
 }
 
 export interface CameraState {
+  /**
+   * Pierres, tuiles, pavés et meubles sont masqués quand une pierre ferait
+   * moins de ce nombre de pixels de haut à l'écran (VillageMeshes).
+   */
+  detailMinPixels: number;
   dampingFactor: number;
   maxPolarAngle: number;
   minDistance: number;
@@ -168,6 +173,8 @@ const DEFAULT_STATE: GridState &
   groundRoughness: 0.95,
   terrainRelief: 1,
 
+  // Nouvelle clé : `persist` la fusionne dans les défauts, elle arrive seule.
+  detailMinPixels: 1,
   dampingFactor: 0.08,
   maxPolarAngle: Math.PI / 2.08,
   minDistance: 6,

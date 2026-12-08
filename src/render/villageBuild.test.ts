@@ -22,6 +22,7 @@ const requestOf = (grid: VillageGrid): BuildRequest => ({
   settings,
   width: SIZE,
   depth: SIZE,
+  explore: false,
   relief,
   mapping: sampleMapping((x, y, z) => grid.toWorldPosition(x, y, z)),
 });

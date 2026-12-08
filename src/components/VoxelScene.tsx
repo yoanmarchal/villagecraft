@@ -371,8 +371,9 @@ export function VoxelScene({
     [flatRadius, shownRelief],
   );
   // Monde de collision du promeneur : les volumes livrés par le worker avec
-  // le village affiché (walk/cellColliders.ts), seulement en promenade.
-  const [colliders, setColliders] = useState<Float32Array>(() => new Float32Array(0));
+  // le village affiché (walk/cellColliders.ts). Le worker ne les construit
+  // qu'en mode Explorer : en entrant en promenade, on attend cette livraison.
+  const [colliders, setColliders] = useState<Float32Array | null>(null);
   // Troncs d'arbres : les mêmes que Trees (scatterTrees, déterministe).
   const trunks = useMemo(
     () =>
@@ -382,7 +383,7 @@ export function VoxelScene({
     [walking, gridWidth, gridDepth, flatRadius, landscapeReach, shownRelief],
   );
   const walkWorld = useMemo(() => {
-    if (!walking) return null;
+    if (!walking || !colliders) return null;
     const boxes = new Float32Array(colliders.length + trunks.length);
     boxes.set(colliders);
     boxes.set(trunks, colliders.length);
@@ -585,6 +586,7 @@ export function VoxelScene({
         gridDepth={gridDepth}
         relief={relief}
         onPresent={setShownRelief}
+        explore={walking}
         onColliders={setColliders}
       />
       <PlacementPreview

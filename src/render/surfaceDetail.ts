@@ -71,6 +71,8 @@ export const DETAIL_VERTEX_APPLY = `
 
 export const DETAIL_FRAGMENT_DECLARATIONS = `
   varying vec3 vDetailPos;
+  // Distance au-delà de laquelle le détail fin (pierres, tuiles, pavés) est masqué (VillageMeshes).
+  uniform float uDetailFar;
   float vcDetailBlotch;
   float vcDetailGrain;
   float vcDetailTile;
@@ -123,6 +125,8 @@ export const DETAIL_ALBEDO_APPLY = `
       // Plus sombre qu'une pierre claire, plus clair qu'une pierre foncée.
       float masonryLuminance = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
       vec3 masonryMortar = mix(vec3(0.74, 0.7, 0.61), diffuseColor.rgb * 0.58, smoothstep(0.2, 0.5, masonryLuminance));
+      // Au loin, les pierres sont masquées : le mur reprend leur teinte au lieu du mortier.
+      masonryWall *= 1.0 - smoothstep(uDetailFar * 0.85, uDetailFar, length(vViewPosition));
       diffuseColor.rgb = mix(diffuseColor.rgb, masonryMortar, masonryWall);
     }
     #endif

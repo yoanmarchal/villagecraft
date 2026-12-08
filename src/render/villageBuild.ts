@@ -41,6 +41,8 @@ export interface BuildRequest {
   depth: number;
   relief: Relief;
   mapping: WorldMapping;
+  /** Mode Explorer (promenade) : collisions et portes mobiles en plus (VillageChunkCache.build). */
+  explore: boolean;
 }
 
 /** Attributs d'un groupe fusionné (format de mergeParts), transférables. */
@@ -62,12 +64,13 @@ export interface WorkerRequest {
   depth: number;
   relief?: Relief;
   mapping: WorldMapping;
+  explore: boolean;
 }
 
 /** Message worker → page : chaque chunk, repris (`arrays` absent) ou refusionné. */
 export interface WorkerResponse {
   id: number;
-  groups: Array<{ key: string; mat: MaterialSpec; arrays?: GroupArrays; door?: DoorHinge }>;
+  groups: Array<{ key: string; mat: MaterialSpec; arrays?: GroupArrays; door?: DoorHinge; detail?: true }>;
   /** Volumes de collision du promeneur (monde, 6 nombres par boîte, voir walk/cellColliders.ts). */
   colliders: Float32Array;
 }
@@ -126,19 +129,21 @@ export class VillageBuildHost {
 
   handle(request: WorkerRequest, transfer: boolean): { response: WorkerResponse; transfer: ArrayBuffer[] } {
     if (request.relief) this.relief = request.relief;
-    const groups = this.cache.build(request.cells, mappingFunction(request.mapping), request.settings, {
-      width: request.width,
-      depth: request.depth,
-      relief: this.relief ?? undefined,
-    });
+    const groups = this.cache.build(
+      request.cells,
+      mappingFunction(request.mapping),
+      request.settings,
+      { width: request.width, depth: request.depth, relief: this.relief ?? undefined },
+      request.explore,
+    );
     const buffers: ArrayBuffer[] = [];
     // Le cache recrée ce tableau à chaque construction : il peut partir sans copie.
     const colliders = this.cache.colliders;
     if (transfer) buffers.push(colliders.buffer);
     const response: WorkerResponse = {
       id: request.id,
-      groups: groups.map(({ key, mat, geometry, door }) => {
-        const extra = door ? { door } : {};
+      groups: groups.map(({ key, mat, geometry, door, detail }) => {
+        const extra = { ...(door ? { door } : {}), ...(detail ? { detail } : {}) };
         // Déjà envoyé : la page a cette géométrie (ses tableaux ont même pu être transférés).
         if (this.sent.has(geometry)) return { key, mat, ...extra };
         this.sent.add(geometry);
@@ -225,6 +230,7 @@ export class VillageBuildClient {
       width: request.width,
       depth: request.depth,
       mapping: request.mapping,
+      explore: request.explore,
       relief: request.relief !== this.sentRelief ? request.relief : undefined,
     };
     this.sentRelief = request.relief;
@@ -243,12 +249,12 @@ export class VillageBuildClient {
     const { request, sentAt } = this.inflight!;
     const delay = performance.now() / 1000 - sentAt;
     const next = new Map<string, THREE.BufferGeometry>();
-    const groups: MergedGroup[] = response.groups.map(({ key, mat, arrays, door }) => {
+    const groups: MergedGroup[] = response.groups.map(({ key, mat, arrays, door, detail }) => {
       const geometry = arrays
         ? groupGeometry({ ...arrays, aSpawn: retimeSpawns(arrays.aSpawn, sentAt, delay) })
         : this.geometries.get(key)!;
       next.set(key, geometry);
-      return { key, mat, geometry, ...(door ? { door } : {}) };
+      return { key, mat, geometry, ...(door ? { door } : {}), ...(detail ? { detail } : {}) };
     });
     this.geometries = next;
     this.busy = false;

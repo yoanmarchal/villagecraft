@@ -498,6 +498,17 @@ describe('VillageChunkCache', () => {
     expect(new Set(chunked.map(({ key }) => key)).size).toBe(chunked.length);
   });
 
+  it('puts the fine detail of each chunk in its own group, which the page hides far away', () => {
+    const groups = run(new VillageChunkCache(), bigVillage());
+    const detail = groups.filter((group) => group.detail);
+    expect(detail.length).toBeGreaterThan(0);
+    for (const group of groups) expect(group.key.endsWith('|detail')).toBe(group.detail === true);
+    // Pierres, tuiles, ardoises, pavés et meubles : l'essentiel des sommets du village.
+    const share = vertexCount(detail) / vertexCount(groups);
+    expect(share).toBeGreaterThan(0.4);
+    expect(share).toBeLessThan(0.85);
+  });
+
   it('reuses every merged geometry when nothing changed', () => {
     const grid = bigVillage();
     const cache = new VillageChunkCache();

@@ -25,6 +25,8 @@ import { drapeMatrix, type HeightFn } from './drape';
 
 /** Lit de terre et de sable, visible entre les pavés. */
 const BEDDING_COLOR = '#5f574c';
+/** Pavage vu de loin, sans ses pavés (détail masqué) : leur teinte moyenne. */
+const FAR_PAVING_COLOR = '#9c958a';
 const BEDDING_H = 0.014;
 /** Teintes des pavés : grès gris, plus ou moins chaud, plus ou moins clair. */
 const COBBLE_TONES = ['#a39c90', '#958f86', '#aea597', '#8c877f', '#9f9585', '#b3ab9e', '#857f76'];
@@ -176,9 +178,15 @@ export function pavingParts(
       for (let j = 0; j < patches; j += 1) {
         const px = x0 + ((i + 0.5) * (x1 - x0)) / patches;
         const pz = z0 + ((j + 0.5) * (z1 - z0)) / patches;
+        // Lit de pose : détail fin avec les pavés. Au loin, une plaque à leur
+        // teinte moyenne, juste dessous (cachée de près par le lit), en tient lieu.
         const bedding = part(patchGeo, BEDDING_COLOR, { roughness: 1 }, xform([px, BEDDING_H / 2, pz]));
-        if (heightAt) bedding.matrix.premultiply(drapeMatrix(heightAt, px, pz));
-        parts.push(bedding);
+        const base = part(patchGeo, FAR_PAVING_COLOR, { roughness: 0.92 }, xform([px, BEDDING_H / 2 - 0.002, pz]));
+        if (heightAt) {
+          bedding.matrix.premultiply(drapeMatrix(heightAt, px, pz));
+          base.matrix.premultiply(drapeMatrix(heightAt, px, pz));
+        }
+        parts.push({ ...bedding, lod: 'detail' }, base);
       }
     }
 
@@ -245,7 +253,7 @@ export function pavingParts(
         // Couché sur la pente, autour du centre du pavé ENTIER : ses deux
         // moitiés (une par case) reçoivent exactement la même pose.
         if (heightAt) matrix.premultiply(drapeMatrix(heightAt, centreX, centreZ));
-        parts.push({ ...part(stoneBlockGeo(mask), tone, mat, matrix), rigidNormals: true });
+        parts.push({ ...part(stoneBlockGeo(mask), tone, mat, matrix), rigidNormals: true, lod: 'detail' });
       }
     }
 

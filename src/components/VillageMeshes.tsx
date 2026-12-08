@@ -15,6 +15,7 @@ import { sampleMapping, VillageBuildClient } from '../render/villageBuild';
 import {
   createGrowMaterialSet,
   disposeGrowMaterialSet,
+  detailFarUniform,
   POP_DURATION,
   updateGrowTime,
   type GrowMaterialSet,
@@ -55,6 +56,8 @@ const INTERIOR_LAMP_COLOR = '#ffd9a8';
 const DOOR_OPEN_DISTANCE = 0.75;
 /** Vitesse d'ouverture et de fermeture des vantaux (rad/s) : grand ouvert en ~0,4 s. */
 const DOOR_SPEED = 4;
+/** Taille du détail fin le plus petit qui compte : une assise de pierre (~1/9 d'étage). */
+const DETAIL_SIZE = 0.1;
 
 /** Porte d'un mesh de pièces mobiles (voir doors.ts) : identifiant, charnière en monde. */
 interface DoorMeshData {
@@ -75,8 +78,16 @@ interface VillageMeshesProps {
    * aligne sol et arbres, pour que terrain et village changent ensemble.
    */
   onPresent?: (relief: Relief) => void;
-  /** Volumes de collision du promeneur livrés avec le village (monde, 6 nombres par boîte). */
-  onColliders?: (colliders: Float32Array) => void;
+  /**
+   * Mode Explorer (promenade) : le worker construit aussi les volumes de
+   * collision et les vantaux de porte à part ; le Builder s'en passe.
+   */
+  explore: boolean;
+  /**
+   * Volumes de collision du promeneur livrés avec le village (monde, 6 nombres
+   * par boîte) — null tant que le village affiché n'a pas été construit en Explorer.
+   */
+  onColliders?: (colliders: Float32Array | null) => void;
 }
 
 function createMaterialSet(mat: MaterialSpec, relief: ReliefUniforms): GrowMaterialSet {
@@ -106,6 +117,7 @@ export function VillageMeshes({
   gridDepth,
   relief,
   onPresent,
+  explore,
   onColliders,
 }: VillageMeshesProps) {
   // Référence stable tant qu'aucune valeur ne change (useShallow).
@@ -130,7 +142,7 @@ export function VillageMeshes({
     () =>
       new VillageBuildClient((next, { request, delay, colliders: solids }) => {
         setGroups(next);
-        setColliders(solids);
+        setColliders(request.explore ? solids : null);
         setBuilt(true);
         setShownRelief(request.relief);
         // Apparitions recalées sur la livraison (retimeSpawns) : même décalage ici.
@@ -143,9 +155,7 @@ export function VillageMeshes({
   useEffect(() => () => client.dispose(), [client]);
   // Avant l'image suivante : sol et village livré s'affichent ensemble.
   useLayoutEffect(() => onPresent?.(shownRelief), [onPresent, shownRelief]);
-  useLayoutEffect(() => {
-    if (colliders) onColliders?.(colliders);
-  }, [onColliders, colliders]);
+  useLayoutEffect(() => onColliders?.(colliders), [onColliders, colliders]);
   // API (window.villagecraft) : attendre la fin d'une construction avant une capture.
   useEffect(() => {
     sceneBridge.isBuilding = () => !client.idle;
@@ -161,8 +171,9 @@ export function VillageMeshes({
       depth: gridDepth,
       relief,
       mapping: sampleMapping(toWorldPosition),
+      explore,
     });
-  }, [client, cells, toWorldPosition, settings, gridWidth, gridDepth, relief]);
+  }, [client, cells, toWorldPosition, settings, gridWidth, gridDepth, relief, explore]);
 
   // Relief connu des shaders (pied des murs sali au ras du sol) : uniforms
   // partagés par tous les matériaux, réglés en place.
@@ -300,7 +311,27 @@ export function VillageMeshes({
     return moving;
   };
 
-  useFrame(({ invalidate }, delta) => {
+  // Détail fin (pierres, tuiles, pavés, meubles) : masqué dans les chunks
+  // lointains, avant chaque image — là où une pierre ferait moins de
+  // `detailMinPixels` de haut à l'écran (champ de vision et hauteur de la vue
+  // réels : plus loin sur un grand écran). Le shader estompe au même seuil la
+  // teinte mortier des murs (detailFarUniform), qui reprennent la teinte des pierres.
+  const detailMinPixels = useControlStore((state) => state.detailMinPixels);
+  useEffect(() => invalidate(), [detailMinPixels, invalidate]);
+  const hideFarDetail = (camera: THREE.Camera, viewHeight: number) => {
+    const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : 45;
+    const pixelsPerUnitAtOne = viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2));
+    detailFarUniform.value = (DETAIL_SIZE * pixelsPerUnitAtOne) / detailMinPixels;
+    for (const mesh of meshesRef.current.values()) {
+      if (!mesh.userData.detail) continue;
+      const sphere =
+        mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
+      mesh.visible = camera.position.distanceTo(sphere.center) - sphere.radius < detailFarUniform.value;
+    }
+  };
+
+  useFrame(({ invalidate, camera, size, viewport }, delta) => {
+    hideFarDetail(camera, size.height * viewport.dpr);
     if (meshesMounted.current && !loaderHidden.current) {
       loaderHidden.current = true;
       requestAnimationFrame(hideAppLoader);
@@ -323,7 +354,7 @@ export function VillageMeshes({
     if (!parent) return;
     const meshes = meshesRef.current;
     const kept = new Set<string>();
-    for (const { key, mat, geometry, door } of groups) {
+    for (const { key, mat, geometry, door, detail } of groups) {
       const set = materials.get(matKey(mat));
       if (!set) continue;
       kept.add(key);
@@ -339,6 +370,7 @@ export function VillageMeshes({
       mesh.geometry = geometry;
       mesh.material = set.material;
       mesh.customDepthMaterial = set.depthMaterial;
+      mesh.userData.detail = detail === true;
       mesh.userData.door = door
         ? ({ doorId: key.slice(0, key.indexOf('|')), hinge: door } satisfies DoorMeshData)
         : null;

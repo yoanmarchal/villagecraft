@@ -225,8 +225,21 @@ export function gableRoofParts(
     // Centre du pan : à mi-portée, depuis le faîtage.
     const centreY = RIDGE_Y - (RISE * run) / RUN / 2;
     const panelM = mul(G, xform([(side * run) / 2, centreY, zMid], [0, 0, -side * SLOPE_ANG]));
-    // Volige sombre : elle ne se voit qu'entre les tuiles et en rive.
-    parts.push(part(full ? panelGeo : boxGeo(slopeLen, PANEL_T, panelLen), colorDark, { roughness: 0.9 }, panelM));
+    // Volige sombre : elle ne se voit qu'entre les tuiles et en rive. Détail fin
+    // avec elles ; au loin, une volige à la couleur des tuiles, juste dessous
+    // (un peu plus petite : de près, la sombre la cache entièrement), en tient lieu.
+    parts.push({
+      ...part(full ? panelGeo : boxGeo(slopeLen, PANEL_T, panelLen), colorDark, { roughness: 0.9 }, panelM),
+      lod: 'detail',
+    });
+    parts.push(
+      part(
+        boxGeo(+(slopeLen - 0.006).toFixed(4), PANEL_T, +(panelLen - 0.006).toFixed(4)),
+        roofColor,
+        { roughness: 0.9 },
+        mul(panelM, xform([0, -0.002, 0])),
+      ),
+    );
 
     // Rangs à hauteur constante (TILE_ROWS par unité, depuis l'égout) : ils
     // se suivent d'un pan, d'une cellule et d'une demi-aile à l'autre.
@@ -269,6 +282,7 @@ export function gableRoofParts(
             ),
           ),
           rigidNormals: true,
+          lod: 'detail',
         });
       }
     }
@@ -466,7 +480,11 @@ function towerRoofParts({ radii, settings }: CellContext): Part[] {
     const [y0, s0] = rings[i];
     const [y1, s1] = rings[i + 1];
     // Voligeage sombre : il ne se voit qu'entre les ardoises, et à la pointe.
-    parts.push(part(spireBandGeo(towerR, towerRadii, y0, s0, y1, s1), slateUnder, { roughness: 0.9 }));
+    // Détail fin avec elles ; au loin, une bande à la couleur des ardoises,
+    // juste à l'intérieur, en tient lieu.
+    const band = spireBandGeo(towerR, towerRadii, y0, s0, y1, s1);
+    parts.push({ ...part(band, slateUnder, { roughness: 0.9 }), lod: 'detail' });
+    parts.push(part(band, spireColor, { roughness: 0.9 }, xform([0, 0, 0], [0, 0, 0], [0.996, 1, 0.996])));
   }
 
   // ── Ardoises ──
@@ -539,6 +557,7 @@ function towerRoofParts({ radii, settings }: CellContext): Part[] {
             mul(xform([centre.x, centre.y, centre.z]), basis, xform([0, 0, 0], [0, 0, 0], [width, length, SLATE_T])),
           ),
           rigidNormals: true,
+          lod: 'detail',
         });
       }
     }

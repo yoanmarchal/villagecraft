@@ -25,7 +25,7 @@ import type { CellFace, CellLookup, CornerRadii } from '../../utils/cellUtils';
 import { getCell, getFaceCorners } from '../../utils/cellUtils';
 import { BlockType } from '../../types';
 import { ashlarStoneGeo, roundedBoxGeo, STONE_EDGE, STONE_JOINT } from '../geometryCache';
-import { mul, part, xform, type Part } from '../parts';
+import { asDetail, mul, type Part, part, xform } from '../parts';
 
 /** Assises par étage : pierres d'une trentaine de centimètres de haut en moyenne pour une case de 2,8 m (le parement suit la case, config/scale.ts). */
 export const MASONRY_COURSES = 9;
@@ -455,7 +455,8 @@ export function masonryParts(
     }
   }
 
-  return parts;
+  // Détail fin : masqué au loin, où la coque perd sa teinte mortier (surfaceDetail.ts).
+  return asDetail(parts);
 }
 
 /** Hauteur visée d'une assise d'un petit ouvrage, et longueur visée de ses pierres. */
