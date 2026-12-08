@@ -25,6 +25,10 @@ VillageCraft — a Vite + React + TypeScript app that procedurally generates a 3
 - **Persisted defaults**: a new default never reaches existing users by itself — bump the store `version` and extend `migrateControlState()` in [src/store/controlStore.ts](src/store/controlStore.ts) (tested).
 - **Tests**: geometry tests intercept the real builders during `buildVillage` with `vi.mock` (see `furnitureParts.test.ts`).
 
+## No performance regression
+
+Never hand over a change that makes the app slower — the user treats it as a bug. Before presenting any change to rendering, geometry or the build, measure it A/B on the same machine (the change, then `git stash` for the baseline): `npm run perf` (build, click, GPU memory, meshes) and `npm run perf:fps` (frames per second on the real GPU, 12 × 12 and 20 × 20). A lower frame rate or a slower click at any size is a regression: fix it or drop the change, even when another metric improved. Instancing stones and tiles (`InstancedBufferGeometry`, per-instance matrix, shape rebuilt in the vertex shader) halved GPU memory but cost 13 % of the frame rate at 20 × 20 (and the user saw 244 → ~100 fps) and up to +40 ms per click: it was reverted.
+
 ## Do not reintroduce
 
 User decisions and past bugs that no test guards — details in the linked docs.
