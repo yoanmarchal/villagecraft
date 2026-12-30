@@ -71,11 +71,19 @@ export const RedoIcon = () => (
   </Icon>
 );
 
+/** Taille de la grille : un damier de 2 × 2. */
+export const GridSizeIcon = () => (
+  <Icon>
+    <rect x="4" y="4" width="16" height="16" rx="1.5" />
+    <path d="M12 4v16M4 12h16" />
+  </Icon>
+);
+
+/** Village au hasard : un dé. */
 export const GenerateIcon = () => (
   <Icon>
-    <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
-    <path d="m5.6 5.6 2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
-    <circle cx="12" cy="12" r="2.5" />
+    <rect x="4" y="4" width="16" height="16" rx="3.5" />
+    <path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" strokeWidth="2.6" />
   </Icon>
 );
 

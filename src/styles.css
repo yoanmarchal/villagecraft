@@ -40,6 +40,22 @@ input {
   height: 100%;
 }
 
+/* Vue 3D prise au clavier (keyboardCursor.ts). */
+.canvas-frame:focus-visible {
+  outline: 3px solid var(--ui-accent);
+  outline-offset: -3px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Tweakpane control panel container */
 .tweakpane-root {
   position: absolute;
@@ -66,10 +82,10 @@ input {
   --tp-base-font-family: 'Trebuchet MS', 'Gill Sans', 'Segoe UI', sans-serif;
   --tp-base-background-color: hsla(36, 45%, 97%, 0.94);
   --tp-base-shadow-color: hsla(25, 35%, 18%, 0.18);
-  --tp-button-background-color: hsla(14, 52%, 51%, 1);
-  --tp-button-background-color-active: hsla(14, 52%, 40%, 1);
-  --tp-button-background-color-focus: hsla(14, 52%, 45%, 1);
-  --tp-button-background-color-hover: hsla(14, 52%, 45%, 1);
+  --tp-button-background-color: hsla(10, 56%, 43%, 1);
+  --tp-button-background-color-active: hsla(10, 56%, 33%, 1);
+  --tp-button-background-color-focus: hsla(10, 56%, 38%, 1);
+  --tp-button-background-color-hover: hsla(10, 56%, 38%, 1);
   --tp-button-foreground-color: hsla(36, 60%, 98%, 1);
   --tp-container-background-color: hsla(25, 30%, 30%, 0.08);
   --tp-container-background-color-active: hsla(25, 30%, 30%, 0.2);
@@ -98,6 +114,7 @@ input {
   --ui-muted: #7a6a5a;
   --ui-accent: #c85a3f;
   --ui-accent-strong: #a94530;
+  --ui-accent-deep: #8f3826;
   --ui-accent-soft: rgba(200, 90, 63, 0.12);
   --ui-on-accent: #fffaf4;
   --ui-shadow: 0 10px 30px rgba(59, 42, 28, 0.16), 0 2px 6px rgba(59, 42, 28, 0.08);
@@ -124,6 +141,7 @@ input {
 }
 
 .toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -178,6 +196,25 @@ input {
     transform 80ms ease;
 }
 
+/* Icône et nom court : une infobulle n'existe pas au doigt. */
+.tool-button {
+  align-content: center;
+  gap: 3px;
+  width: 56px;
+  height: 50px;
+}
+
+.tool-button__text {
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.tool-button .swatch {
+  width: 20px;
+  height: 20px;
+}
+
 .tool-button:hover:not(:disabled),
 .icon-button:hover {
   background: var(--ui-hover);
@@ -188,7 +225,7 @@ input {
 }
 
 .tool-button[aria-pressed='true'] {
-  background: var(--ui-accent);
+  background: var(--ui-accent-strong);
   color: var(--ui-on-accent);
   box-shadow: 0 2px 6px rgba(169, 69, 48, 0.35);
 }
@@ -206,9 +243,9 @@ input {
   outline-offset: 2px;
 }
 
-/* Ambiances */
+/* Ambiances, taille de grille */
 
-.ambience {
+.popover-anchor {
   position: relative;
 }
 
@@ -226,21 +263,38 @@ input {
   background: conic-gradient(#8ec5f0, #f7d9bd, #f59a62, #34406e, #8ec5f0);
 }
 
-.ambience-menu {
+.popover {
   position: absolute;
   bottom: calc(100% + 12px);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 168px;
   padding: 6px;
   background: var(--ui-surface-solid);
   border: 1px solid var(--ui-border);
   border-radius: 14px;
   box-shadow: var(--ui-shadow);
   animation: ui-pop-centered 140ms ease-out;
+}
+
+.ambience-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+}
+
+.grid-size {
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.grid-size input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ui-accent-strong);
 }
 
 .ambience-option {
@@ -285,12 +339,14 @@ input {
   animation: ui-pop 160ms ease-out;
 }
 
-/* Carte d'aide */
+/* Carte d'aide : en haut, jamais sur la barre d'outils ; elle défile si l'écran est bas. */
 
 .hint-card {
   position: absolute;
   left: 16px;
-  bottom: 16px;
+  top: 16px;
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
   z-index: 11;
   width: 300px;
   padding: 16px 18px 18px;
@@ -365,14 +421,43 @@ input {
   padding: 9px;
   border: none;
   border-radius: 10px;
-  background: var(--ui-accent);
+  background: var(--ui-accent-strong);
   color: var(--ui-on-accent);
   font-weight: 600;
   cursor: pointer;
 }
 
 .hint-card__cta:hover {
-  background: var(--ui-accent-strong);
+  background: var(--ui-accent-deep);
+}
+
+/* Panne : rien ne peut s'afficher (WebGL absent…) */
+
+.error-screen {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+
+.error-screen__title {
+  margin: 0;
+  font-size: 22px;
+  color: var(--ui-accent-strong);
+}
+
+.error-screen p {
+  max-width: 44ch;
+  margin: 0;
+}
+
+.error-screen .hint-card__cta {
+  max-width: 200px;
 }
 
 /* Mode promenade */
@@ -445,9 +530,16 @@ input {
   .hint-card {
     top: 56px;
     right: 12px;
-    bottom: auto;
     left: 12px;
     width: auto;
+    max-height: calc(100dvh - 56px - 190px);
+  }
+}
+
+/* Barre sur plusieurs lignes : les menus s'ouvrent au-dessus d'elle, pas sur ses boutons. */
+@media (max-width: 900px) {
+  .popover-anchor {
+    position: static;
   }
 }
 
@@ -464,17 +556,31 @@ input {
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 560px) {
   .tool-button {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 46px;
+  }
+
+  .tool-button__text {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .tool-button {
+    width: 42px;
+  }
+
+  .tool-button__text {
+    letter-spacing: -0.03em;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .toolbar *,
   .hint-card,
-  .ambience-menu,
+  .popover,
   .toast-message {
     animation: none !important;
     transition: none !important;

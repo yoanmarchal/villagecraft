@@ -7,7 +7,7 @@ VillageCraft — a Vite + React + TypeScript app that procedurally generates a 3
 - `npm run dev` (Vite), `npm run build` (`tsc -b && vite build`, fails on type errors), `npm run typecheck`, `npm test` (Vitest; tests sit next to the code as `*.test.ts`; `npm run test:watch`); `npm run perf` measures build and click cost by grid size (`perf/`, not part of `npm test`).
 - `npm run lint` — oxlint, type-aware, `--deny-warnings` ([.oxlintrc.json](.oxlintrc.json)). Fix findings rather than disabling rules; a justified `eslint-disable-next-line` with a comment is acceptable. `oxlint --fix` wrongly drops `` `${…}` as keyof … `` casts that `tsc` needs — use `as const` there.
 - `npm run fmt` / `npm run fmt:check` — oxfmt ([.oxfmtrc.json](.oxfmtrc.json)): single quotes, 120 columns, LF everywhere. Format before committing: CI fails otherwise.
-- CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs format check, lint, typecheck, tests and build on `dev` and on PRs; the Pages deploy (`deploy.yml`, on `main`) runs lint + tests first. Node 22.
+- CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs format check, lint, typecheck, tests and build on `dev` and on PRs; the Pages deploy (`deploy.yml`, on `main`) runs lint + tests first. Node 26.
 
 ## Core rules
 

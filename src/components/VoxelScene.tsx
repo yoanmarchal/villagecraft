@@ -1,29 +1,32 @@
 import { OrbitControls } from '@react-three/drei';
-import { sceneBridge } from '../api/sceneBridge';
-import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, Color, type DirectionalLight, type Vector3 } from 'three';
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Color, type DirectionalLight } from 'three';
 import { useShallow } from 'zustand/react/shallow';
 import type { GridCell } from '../types';
 import { VillageMeshes } from './VillageMeshes';
 import { PlacementPreview } from './PlacementPreview';
 import { SkyDome } from './SkyDome';
 import { Terrain } from './Terrain';
-import { TERRAIN_FINE_STEP } from '../render/terrainMesh';
 import { Trees } from './Trees';
 import { WalkControls } from './WalkControls';
+import { CameraFloor } from './CameraFloor';
+import { GestureTracker, type GestureState } from './GestureTracker';
+import { GridLines } from './GridLines';
+import { CameraBridge, ScreenshotBridge } from './SceneBridges';
 import { createBoxWorld } from '../walk/walkWorld';
 import { treeTrunkBoxes } from '../walk/treeColliders';
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { ColorGrade } from './ColorGrade';
 import { ToneMappingMode } from 'postprocessing';
 import { useControlStore, type ControlState } from '../store/controlStore';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useUiStore } from '../store/uiStore';
 import { GRID_HEIGHT, initialCameraScale, sceneScale, shadowCameraHalfSize } from '../config/gridConfig';
 import { raycastVoxels, targetColumn } from '../utils/voxelRaycast';
 import { createGround, raycastGround } from '../render/ground';
 import { groundHeight, scatterTrees } from '../render/landscape';
-import { isFlatRelief, reliefBound, reliefFor, reliefHeight, type Relief } from '../render/relief';
+import { isFlatRelief, reliefBound, reliefFor } from '../render/relief';
+import { requestShadowUpdate } from '../render/shadowRefresh';
 import type { TerrainShape } from '../terrainShape';
 
 // Chargé seulement quand le moniteur est activé (Debug) : hors du bundle initial.
@@ -58,54 +61,6 @@ const CLICK_MAX_DRAG_PX = 5;
  * plan, même quand il passe au ras d'une tour en bord de grille.
  */
 const CLICK_PLANE_SIZE = 1000;
-/** Garde de la caméra au-dessus du terrain. */
-const CAMERA_CLEARANCE = 0.4;
-
-/**
- * Quadrillage discret de la grille, drapé sur le terrain : ses sommets sont
- * ceux de la maille fine du terrain (Terrain.tsx), les lignes suivent donc
- * exactement la surface, juste au-dessus de l'herbe (évite le z-fighting).
- */
-function GridLines({ width, depth, relief }: { width: number; depth: number; relief: Relief }) {
-  const geometry = useMemo(() => {
-    const points: number[] = [];
-    const line = (count: number, length: number, at: (index: number, along: number) => [number, number]) => {
-      const steps = Math.round(length / TERRAIN_FINE_STEP);
-      for (let index = 0; index <= count; index += 1) {
-        for (let s = 0; s < steps; s += 1) {
-          for (const along of [s, s + 1]) {
-            const [x, z] = at(index, (along * length) / steps);
-            points.push(x, reliefHeight(x, z, relief) + 0.004, z);
-          }
-        }
-      }
-    };
-    line(width, depth, (index, along) => [index - width / 2, along - depth / 2]);
-    line(depth, width, (index, along) => [along - width / 2, index - depth / 2]);
-    const lines = new BufferGeometry();
-    lines.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
-    return lines;
-  }, [width, depth, relief]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-
-  return (
-    <lineSegments geometry={geometry}>
-      <lineBasicMaterial color="#000000" transparent opacity={0.08} depthWrite={false} />
-    </lineSegments>
-  );
-}
-
-/**
- * Le terrain n'est plus plat sous la caméra : après OrbitControls (priorité
- * −1), on la remonte si elle passerait sous le sol.
- */
-function CameraFloor({ heightAt }: { heightAt: (x: number, z: number) => number }) {
-  useFrame(({ camera }) => {
-    const floor = heightAt(camera.position.x, camera.position.z) + CAMERA_CLEARANCE;
-    if (camera.position.y < floor) camera.position.y = floor;
-  });
-  return null;
-}
 
 /**
  * Lumière du ciel (hémisphérique) : le dessus des volumes prend la teinte du
@@ -132,44 +87,6 @@ function Exposure({ value }: { value: number }) {
   return null;
 }
 
-/** Pointeurs enfoncés, et si le geste en cours en a compté plusieurs (pinch). */
-interface GestureState {
-  active: Set<number>;
-  multiTouch: boolean;
-}
-
-/**
- * Suit les pointeurs enfoncés sur le canvas, en phase de capture sur
- * `window` : passe avant les handlers R3F, et voit aussi les pointerup
- * capturés par OrbitControls. Un geste à plusieurs doigts (pinch) n'est
- * jamais un tap, même si l'un des doigts se relève là où il s'est posé.
- */
-function GestureTracker({ gesture }: { gesture: RefObject<GestureState> }) {
-  const gl = useThree((state) => state.gl);
-
-  useEffect(() => {
-    const root = gl.domElement.parentElement ?? gl.domElement;
-    const onDown = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !root.contains(event.target)) return;
-      const state = gesture.current;
-      if (state.active.size === 0) state.multiTouch = false;
-      state.active.add(event.pointerId);
-      if (state.active.size > 1) state.multiTouch = true;
-    };
-    const onUp = (event: PointerEvent) => gesture.current.active.delete(event.pointerId);
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('pointerup', onUp, true);
-    window.addEventListener('pointercancel', onUp, true);
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onUp, true);
-    };
-  }, [gl, gesture]);
-
-  return null;
-}
-
 /** Clé numérique d'une case (côté ≤ 64 sur chaque axe). */
 const voxelKey = (x: number, y: number, z: number) => x + 64 * (y + 64 * z);
 
@@ -191,60 +108,6 @@ interface VoxelSceneProps {
   getNextPlacementY: (x: number, z: number, minimumY: number) => number | null;
   /** Y du bloc que la démolition retirerait dans la colonne (null si vide). */
   getRemovalY: (x: number, z: number) => number | null;
-}
-
-/**
- * Expose à l'UI une capture PNG du canvas. `advance()` rend une frame de
- * façon synchrone (post-processing compris) : le buffer est donc encore
- * valide au moment de `toDataURL`, sans `preserveDrawingBuffer` (coûteux).
- */
-function ScreenshotBridge() {
-  const gl = useThree((state) => state.gl);
-  const advance = useThree((state) => state.advance);
-
-  useEffect(() => {
-    const { setCaptureScreenshot } = useUiStore.getState();
-    setCaptureScreenshot(() => {
-      advance(performance.now());
-      return gl.domElement.toDataURL('image/png');
-    });
-    return () => setCaptureScreenshot(null);
-  }, [gl, advance]);
-
-  return null;
-}
-
-/**
- * Caméra pilotable par l'API (window.villagecraft) : position et point visé,
- * lus et posés à travers OrbitControls (makeDefault), qui garde la main.
- */
-function CameraBridge() {
-  const camera = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as unknown as {
-    target: Vector3;
-    update: () => void;
-  } | null;
-  const invalidate = useThree((state) => state.invalidate);
-
-  useEffect(() => {
-    sceneBridge.getCamera = () => ({
-      position: camera.position.toArray(),
-      target: controls ? controls.target.toArray() : [0, 0, 0],
-    });
-    sceneBridge.setCamera = ({ position, target }) => {
-      if (position) camera.position.set(...position);
-      if (target && controls) controls.target.set(...target);
-      if (controls) controls.update();
-      else camera.lookAt(...(target ?? [0, 0, 0]));
-      invalidate();
-    };
-    return () => {
-      sceneBridge.getCamera = null;
-      sceneBridge.setCamera = null;
-    };
-  }, [camera, controls, invalidate]);
-
-  return null;
 }
 
 const selectLighting = (state: ControlState) => ({
@@ -321,6 +184,9 @@ export function VoxelScene({
   useEffect(() => {
     sunRef.current?.shadow.camera.updateProjectionMatrix();
   }, [shadowHalf]);
+  // Sans dépendances, exprès : lumière, arbres ou relief, tout changement de la
+  // scène passe par un rendu d'ici — jamais les mouvements de la caméra.
+  useLayoutEffect(requestShadowUpdate);
   const showPerfMonitor = useControlStore((state) => state.showPerfMonitor);
   const {
     ambientIntensity,

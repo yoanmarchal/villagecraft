@@ -16,7 +16,7 @@ import { useControlStore } from '../store/controlStore';
 import { useGridControllerStore } from '../store/gridControllerStore';
 import { buildShareUrl } from '../store/shareLink';
 import { decodeVillage } from '../store/villageCode';
-import type { SavedVillage } from '../store/villageStorage';
+import { dropFloatingBlocks, type SavedVillage } from '../store/villageStorage';
 import { useUiStore } from '../store/uiStore';
 import { DEFAULT_TERRAIN } from '../terrainShape';
 import type { VillageGrid } from '../villageGrid';
@@ -96,7 +96,7 @@ export const villagecraftApi = {
     await resize(parsed.gridSize);
     const g = grid();
     g.clear();
-    g.importBlocks(parsed.blocks);
+    g.importBlocks(dropFloatingBlocks(parsed.blocks));
     g.setTerrain(parsed.terrain ?? DEFAULT_TERRAIN);
     commit();
     await settled();

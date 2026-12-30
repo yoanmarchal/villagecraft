@@ -6,6 +6,6 @@ export const registerDecorationsControls = (pane: Pane) =>
     title: 'Decorations',
     fields: [
       ['windowStoneRoughness', { label: 'stone roughness', min: 0, max: 1, step: 0.01 }],
-      ['quoinRoughness', { min: 0, max: 1, step: 0.01 }],
+      ['quoinRoughness', { label: 'corner stone roughness', min: 0, max: 1, step: 0.01 }],
     ],
   });

@@ -4,7 +4,8 @@
  * Format binaire (v2) : [version, gridSize, graine du terrain (4 octets, poids
  * fort d'abord), nombre de cases modelées, (x, z, crans + 128) par case,
  * x0, y0, z0, x1, y1, z1, …] — un octet par valeur, blocs dans leur ordre de
- * pose. Les liens v1 (sans terrain : [version, gridSize, blocs…]) restent lus. Une grille 5×10×5 pleine
+ * pose. Au-delà de 255 cases modelées (v3), leur
+ * nombre tient sur deux octets. Les liens v1 (sans terrain : [version, gridSize, blocs…]) restent lus. Une grille 5×10×5 pleine
  * tient en ~1 000 caractères, une 12×10×12 pleine en ~5 800 (un village
  * réel, loin d'être plein, en fait bien moins).
  */

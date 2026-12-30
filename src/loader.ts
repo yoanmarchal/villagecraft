@@ -4,8 +4,8 @@
  * la première construction du village et la compilation des shaders.
  */
 
-/** Durée du fondu de sortie (index.html), plus une marge. */
-const FADE_MS = 600;
+/** Durée du fondu de sortie (0,7 s, index.html), plus une marge. */
+const FADE_MS = 800;
 
 /**
  * Retire l'écran de chargement en fondu. Idempotent : appelé une fois la

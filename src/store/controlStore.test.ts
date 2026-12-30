@@ -39,6 +39,19 @@ describe('migrateControlState (v3 → v4)', () => {
   });
 });
 
+describe('migrateControlState (v4 → v5)', () => {
+  const night = { skyTopColor: '#070b1c', ambientIntensity: 0.4, directionalIntensity: 0.8999999999999998 };
+
+  it("éclaircit l'ambiance de nuit restée telle quelle", () => {
+    expect(migrateControlState(night, 4)).toEqual({ ...night, ambientIntensity: 1.2, directionalIntensity: 1.6 });
+  });
+
+  it('conserve une nuit personnalisée', () => {
+    const custom = { ...night, ambientIntensity: 0.6 };
+    expect(migrateControlState(custom, 4)).toEqual(custom);
+  });
+});
+
 describe('migrateControlState (v2 → v3)', () => {
   it("remplace l'éclairage resté au défaut v2, tableaux compris", () => {
     const migrated = migrateControlState(

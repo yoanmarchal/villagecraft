@@ -1,4 +1,12 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { VillageGrid } from './villageGrid';
 import { VoxelScene } from './components/VoxelScene';
 
@@ -15,6 +23,8 @@ import { useGridControllerStore } from './store/gridControllerStore';
 import { useUiStore } from './store/uiStore';
 import { loadVillage, saveVillage, type SavedVillage } from './store/villageStorage';
 import { GRID_HEIGHT } from './config/gridConfig';
+import { sceneBridge } from './api/sceneBridge';
+import { moveCursor } from './components/keyboardCursor';
 
 /** Ne pas détourner Ctrl+Z/Y quand l'utilisateur tape dans un champ (ex: couleur hex du panneau). */
 const isEditableTarget = (target: EventTarget | null) =>
@@ -41,8 +51,8 @@ export function App() {
   // Grille initiale restaurée depuis la sauvegarde locale ; au tout premier
   // lancement (aucune sauvegarde, même vide), un petit village généré pour ne
   // pas accueillir l'utilisateur sur une grille vide.
+  const [saved] = useState(loadVillage);
   const [grid, setGrid] = useState(() => {
-    const saved = loadVillage();
     if (saved) return gridFromVillage(saved, gridSize);
     const initial = new VillageGrid(gridSize, GRID_HEIGHT, gridSize);
     initial.generateTerrain(gridSize);
@@ -52,8 +62,12 @@ export function App() {
   // Village tel qu'il était avant une série de redimensionnements : chaque
   // nouvelle taille repart de lui, pas de la grille précédente. Glisser le
   // slider de 12 à 4 puis revenir à 12 rend donc tous les blocs, au lieu de
-  // rogner un peu plus à chaque cran. Oublié à la première vraie modification.
-  const [resizeSource, setResizeSource] = useState<SavedVillage | null>(null);
+  // rogner un peu plus à chaque cran. Oublié à la première vraie modification. C'est lui qu'on sauvegarde
+  // en attendant : sa taille diffère alors de `gridSize`, et un rechargement
+  // retrouve les blocs hors de la grille au lieu de les perdre.
+  const [resizeSource, setResizeSource] = useState<SavedVillage | null>(() =>
+    saved && saved.gridSize !== gridSize ? saved : null,
+  );
 
   // Changement de taille : on recrée la grille en y recopiant les blocs,
   // recentrés. Fait pendant le rendu ("ajuster l'état quand une prop
@@ -84,8 +98,8 @@ export function App() {
 
   // Sauvegarde après chaque mutation de la grille.
   useEffect(() => {
-    saveVillage({ gridSize: grid.width, blocks: grid.exportBlocks(), terrain: grid.terrain });
-  }, [grid, renderTick]);
+    saveVillage(resizeSource ?? { gridSize: grid.width, blocks: grid.exportBlocks(), terrain: grid.terrain });
+  }, [grid, renderTick, resizeSource]);
 
   // Bridge the imperative grid instance + refresh callback to the Tweakpane Actions module.
   useEffect(() => {
@@ -95,14 +109,14 @@ export function App() {
 
   // Raccourcis globaux : B / D / R / L (outils), F (promenade), Ctrl+O (panneau),
   // Ctrl+Z (annuler), Ctrl+Y / Ctrl+Shift+Z (rétablir). Jamais pendant la saisie
-  // dans un champ. En promenade, les lettres déplacent le promeneur (WASD / ZQSD,
+  // dans un champ, ni avec Alt (AltGr compris). En promenade, les lettres déplacent le promeneur (WASD / ZQSD,
   // WalkControls) : seul F reste un raccourci.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditableTarget(event.target)) return;
+      if (isEditableTarget(event.target) || event.altKey) return;
       const key = event.key.toLowerCase();
 
-      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (!event.ctrlKey && !event.metaKey) {
         const ui = useUiStore.getState();
         if (key === 'f') ui.setViewMode(ui.viewMode === 'walk' ? 'orbit' : 'walk');
         if (ui.viewMode === 'walk') return;
@@ -147,6 +161,34 @@ export function App() {
     useGridControllerStore.getState().sculpt(x, z, delta);
   };
 
+  // Vue 3D au clavier : flèches pour viser une case, Entrée / Espace pour
+  // l'outil actif, Suppr pour démolir. Chaque effet est annoncé aux lecteurs d'écran.
+  const [announcement, setAnnouncement] = useState('');
+  const handleCanvasKeyDown = (event: ReactKeyboardEvent) => {
+    const { viewMode, toolMode } = useUiStore.getState();
+    if (viewMode === 'walk' || event.ctrlKey || event.metaKey || event.altKey) return;
+    const middle = Math.floor(gridSize / 2);
+    const cell = previewCell ?? { x: middle, z: middle };
+    const camera = sceneBridge.getCamera?.();
+    const moved = camera ? moveCursor(event.key, cell, gridSize, camera) : null;
+    const demolish = event.key === 'Delete' || event.key === 'Backspace';
+    const act = event.key === 'Enter' || event.key === ' ';
+    if (!moved && !demolish && !act) return;
+    event.preventDefault();
+    // Première flèche : montre le curseur au centre, sans le déplacer.
+    const next = moved && previewCell ? moved : cell;
+    setPreviewCell(next);
+    if (!moved && !event.repeat) {
+      if (demolish || toolMode === 'demolish') handleRemoveColumn(next.x, next.z);
+      else if (toolMode === 'build') {
+        const y = grid.getNextPlacementY(next.x, next.z, 0);
+        if (y !== null) handleAddBlock(next.x, y, next.z);
+      } else handleSculpt(next.x, next.z, toolMode === 'raise' ? 1 : -1);
+    }
+    const height = (grid.getTopRealOccupiedY(next.x, next.z) ?? -1) + 1;
+    setAnnouncement(`Column ${next.x + 1}, ${next.z + 1}: ${height} block${height === 1 ? '' : 's'}`);
+  };
+
   // ⚡ Références stables : le merge statique (VillageMeshes) ne doit être
   // reconstruit que lorsque la grille change réellement (renderTick), pas à
   // chaque re-render de App (ex: survol souris → previewCell).
@@ -160,8 +202,18 @@ export function App() {
   const toWorldPosition = useCallback((x: number, y: number, z: number) => grid.toWorldPosition(x, y, z), [grid]);
 
   return (
-    <div className="app-shell">
-      <div className="canvas-frame">
+    <main className="app-shell">
+      <h1 className="visually-hidden">VillageCraft</h1>
+      <div className="visually-hidden" role="status">
+        {announcement}
+      </div>
+      <div
+        className="canvas-frame"
+        role="application"
+        aria-label="Village. Arrow keys: choose a column. Enter: use the current tool. Delete: demolish."
+        tabIndex={0}
+        onKeyDown={handleCanvasKeyDown}
+      >
         <VoxelScene
           cells={cells}
           gridWidth={gridSize}
@@ -173,7 +225,8 @@ export function App() {
           terrain={terrain}
           onPreviewMove={(x, z) => {
             const inside = x >= 0 && z >= 0 && x < gridSize && z < gridSize;
-            setPreviewCell(inside ? { x, z } : null);
+            // Même case : même objet, donc ni rendu React ni nouvelle image à chaque mouvement de souris.
+            setPreviewCell((cell) => (!inside ? null : cell?.x === x && cell.z === z ? cell : { x, z }));
           }}
           onPreviewLeave={() => setPreviewCell(null)}
           previewCell={previewCell}
@@ -188,6 +241,6 @@ export function App() {
       <Suspense fallback={null}>
         <TweakpanePanel />
       </Suspense>
-    </div>
+    </main>
   );
 }

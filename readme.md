@@ -10,9 +10,10 @@ An interactive 3D voxel village builder in the browser. Click a grid cell to pla
 - **Right click** a column: remove its top block
 - **Mouse drag / scroll** (or drag / pinch): orbit and zoom the camera
 - **Ctrl+Z / Ctrl+Y** (or Ctrl+Shift+Z): undo / redo
+- **Keyboard**: focus the 3D view with Tab, choose a cell with the arrows, **Enter** uses the current tool, **Delete** demolishes
 - **Ctrl+O**: show/hide the advanced settings panel
 
-The toolbar at the bottom of the screen has the Build/Demolish tools, undo/redo, random generation, clear, preset ambiences (day, morning, sunset, mist, night — windows light up in the evening), a share-link button, a PNG screenshot button and the help card. On first launch a small random village is generated so you don't start from an empty grid. Grids go up to 12×12; **Generate** builds a procedural village (noise-based clusters of houses with streets and a few towers).
+The toolbar at the bottom of the screen has the Build/Demolish tools, undo/redo, random generation, clear, preset ambiences (day, morning, sunset, mist, night — windows light up in the evening), a share-link button, a PNG screenshot button and the help card. On first launch a small random village is generated so you don't start from an empty grid. Grids go from 2×2 to 20×20 (**Size** button); **Generate** builds a procedural village (noise-based clusters of houses with streets and a few towers).
 
 Your village is saved in the browser automatically and restored on reload. The advanced settings panel (Tweakpane, collapsed by default) lets you tweak lighting, sky/fog, camera, post-processing, materials, decorations, roof shape, and wall/tower geometry live, and persists your changes between sessions. Share links encode the whole village in the URL — opening one loads that village, asking first if it would replace yours. **Reset to Defaults** (in the panel's Actions section) restores every setting.
 
@@ -33,7 +34,7 @@ npm run build       # type-check and build to dist/
 npm run typecheck   # type-check only
 npm run preview      # preview the production build locally
 npm test            # run the Vitest suite
-npm run lint        # ESLint
+npm run lint        # oxlint
 ```
 
 CI (GitHub Actions) runs lint, type-check, tests and build on every push to `dev` and on pull requests.

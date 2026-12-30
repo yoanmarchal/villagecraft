@@ -290,6 +290,17 @@ export function migrateControlState(persisted: unknown, version: number): Persis
   // v3 → v4 : les pierres apparentes semées sur les murs ont laissé place à un
   // vrai parement de pierre ; leur nombre par face n'est plus un réglage.
   if (version < 4) delete state.windowStonesPerFace;
+  // v4 → v5 : nuit éclaircie (arbres et toits étaient des silhouettes noires).
+  // Le panneau avait pu enregistrer 0,8999… pour 0,9.
+  if (
+    version < 5 &&
+    state.skyTopColor === '#070b1c' &&
+    state.ambientIntensity === 0.4 &&
+    Math.abs(Number(state.directionalIntensity) - 0.9) < 1e-6
+  ) {
+    state.ambientIntensity = 1.2;
+    state.directionalIntensity = 1.6;
+  }
   if (version < 3) {
     const defaults = DEFAULT_STATE as unknown as PersistedState;
     for (const [key, oldDefault] of Object.entries(V2_CHANGED_DEFAULTS)) {
@@ -312,7 +323,7 @@ export const useControlStore = create<ControlState>()(
     }),
     {
       name: 'voxel-control-panel',
-      version: 4,
+      version: 5,
       migrate: (persisted, version) => migrateControlState(persisted, version) as unknown as ControlState,
     },
   ),

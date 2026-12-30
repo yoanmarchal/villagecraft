@@ -23,6 +23,7 @@ import {
 import { matKey, type MaterialSpec } from '../render/parts';
 import { pickRenderSettings } from '../render/renderSettings';
 import type { Relief } from '../render/relief';
+import { requestShadowUpdate, takeShadowUpdate } from '../render/shadowRefresh';
 import {
   createReliefUniforms,
   disposeReliefUniforms,
@@ -30,6 +31,7 @@ import {
   type ReliefUniforms,
 } from '../render/reliefUniforms';
 import { useControlStore } from '../store/controlStore';
+import { useUiStore } from '../store/uiStore';
 import { hideAppLoader } from '../loader';
 import { sceneBridge } from '../api/sceneBridge';
 import { DOOR_OPEN_ANGLE, doorPose } from '../render/cells/doors';
@@ -140,19 +142,46 @@ export function VillageMeshes({
   const [animateUntil, setAnimateUntil] = useState(0);
   const [client] = useState(
     () =>
-      new VillageBuildClient((next, { request, delay, colliders: solids }) => {
-        setGroups(next);
-        setColliders(request.explore ? solids : null);
-        setBuilt(true);
-        setShownRelief(request.relief);
-        // Apparitions recalées sur la livraison (retimeSpawns) : même décalage ici.
-        const latest = request.cells.reduce((max, cell) => Math.max(max, cell.spawnedAt ?? 0), 0);
-        if (latest + POP_DURATION > performance.now() / 1000 - delay) {
-          setAnimateUntil((until) => Math.max(until, latest + delay + POP_DURATION));
-        }
-      }),
+      new VillageBuildClient(
+        (next, { request, delay, colliders: solids }) => {
+          setGroups(next);
+          setColliders(request.explore ? solids : null);
+          setBuilt(true);
+          setShownRelief(request.relief);
+          // Apparitions recalées sur la livraison (retimeSpawns) : même décalage ici.
+          const latest = request.cells.reduce((max, cell) => Math.max(max, cell.spawnedAt ?? 0), 0);
+          if (latest + POP_DURATION > performance.now() / 1000 - delay) {
+            setAnimateUntil((until) => Math.max(until, latest + delay + POP_DURATION));
+          }
+        },
+        () => {
+          // Construction impossible : le village précédent reste affiché.
+          hideAppLoader();
+          useUiStore.getState().showToast('The village could not be rebuilt — undo, or reload the page');
+        },
+      ),
   );
   useEffect(() => () => client.dispose(), [client]);
+  // Ombres redessinées à la demande (shadowRefresh.ts) : à chaque rendu d'ici
+  // (village livré, réglages), puis pendant les animations (useFrame).
+  const gl = useThree((state) => state.gl);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    // La carte d'ombre est vide après une perte du contexte WebGL.
+    const onRestored = () => {
+      requestShadowUpdate();
+      invalidate();
+    };
+    // Le renderer est un objet impératif de three, pas un état React.
+    // eslint-disable-next-line react-hooks/immutability
+    gl.shadowMap.autoUpdate = false;
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      gl.shadowMap.autoUpdate = true;
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, invalidate]);
+  useLayoutEffect(requestShadowUpdate);
   // Avant l'image suivante : sol et village livré s'affichent ensemble.
   useLayoutEffect(() => onPresent?.(shownRelief), [onPresent, shownRelief]);
   useLayoutEffect(() => onColliders?.(colliders), [onColliders, colliders]);
@@ -307,6 +336,7 @@ export function VillageMeshes({
       if (mesh.rotation.y === rotationY) continue;
       mesh.rotation.y = rotationY;
       mesh.position.set(...position);
+      requestShadowUpdate();
     }
     return moving;
   };
@@ -326,11 +356,14 @@ export function VillageMeshes({
       if (!mesh.userData.detail) continue;
       const sphere =
         mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
-      mesh.visible = camera.position.distanceTo(sphere.center) - sphere.radius < detailFarUniform.value;
+      const visible = camera.position.distanceTo(sphere.center) - sphere.radius < detailFarUniform.value;
+      if (mesh.visible === visible) continue;
+      mesh.visible = visible;
+      requestShadowUpdate(); // le détail masqué ne porte plus d'ombre
     }
   };
 
-  useFrame(({ invalidate, camera, size, viewport }, delta) => {
+  useFrame(({ gl, invalidate, camera, size, viewport }, delta) => {
     hideFarDetail(camera, size.height * viewport.dpr);
     if (meshesMounted.current && !loaderHidden.current) {
       loaderHidden.current = true;
@@ -339,8 +372,12 @@ export function VillageMeshes({
     // Même horloge que `cell.spawnedAt` (villageGrid.ts), pas celle du canvas.
     const time = performance.now() / 1000;
     for (const set of materials.values()) updateGrowTime(set, time, blockTransitionEnabled);
-    if (blockTransitionEnabled && time < animateUntil) invalidate();
+    if (blockTransitionEnabled && time < animateUntil) {
+      requestShadowUpdate();
+      invalidate();
+    }
     if (swingDoors(delta)) invalidate();
+    if (takeShadowUpdate()) gl.shadowMap.needsUpdate = true;
   });
 
   // Meshes des chunks gérés directement en three.js, pas en éléments React :
