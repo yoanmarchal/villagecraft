@@ -52,6 +52,13 @@ describe('migrateControlState (v4 → v5)', () => {
   });
 });
 
+describe('migrateControlState (v5 → v6)', () => {
+  it('ternit les tuiles restées au défaut, pas une couleur choisie', () => {
+    expect(migrateControlState({ roofBaseColor: '#a65238' }, 5)).toEqual({ roofBaseColor: '#8e5a45' });
+    expect(migrateControlState({ roofBaseColor: '#445566' }, 5)).toEqual({ roofBaseColor: '#445566' });
+  });
+});
+
 describe('migrateControlState (v2 → v3)', () => {
   it("remplace l'éclairage resté au défaut v2, tableaux compris", () => {
     const migrated = migrateControlState(
@@ -61,7 +68,7 @@ describe('migrateControlState (v2 → v3)', () => {
     expect(migrated).toEqual({
       directionalPosition: [16, 11, 5],
       fogFar: 110,
-      roofBaseColor: '#a65238',
+      roofBaseColor: '#8e5a45',
       ambientIntensity: 1.1,
     });
   });

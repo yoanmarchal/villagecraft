@@ -1,6 +1,6 @@
 import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Color, type DirectionalLight } from 'three';
+import { Color, MathUtils, type DirectionalLight } from 'three';
 import { useShallow } from 'zustand/react/shallow';
 import type { GridCell } from '../types';
 import { VillageMeshes } from './VillageMeshes';
@@ -35,6 +35,8 @@ const Perf = lazy(() => import('r3f-perf').then((module) => ({ default: module.P
 /** Étalonnage appliqué après le tone mapping AgX (voir ColorGrade). */
 const GRADE_CONTRAST = 1.22;
 const GRADE_SATURATION = 1.16;
+/** Pierre éclairée qui renvoie sa lumière dans les rues (skyLightColors). */
+const STONE_BOUNCE = '#c9b594';
 
 // Vue assez basse pour montrer l'horizon et le ciel dès l'arrivée.
 const BASE_CAMERA_POSITION: [number, number, number] = [11, 8, 15];
@@ -66,11 +68,22 @@ const CLICK_PLANE_SIZE = 1000;
  * Lumière du ciel (hémisphérique) : le dessus des volumes prend la teinte du
  * ciel, le dessous celle du sol éclairé — des ombres bleutées et des débords
  * de toit réchauffés par le rebond, là où une ambiante uniforme aplatit tout.
+ * Dans une rue, ce rebond vient surtout des murs et des pavés, pas de l'herbe :
+ * une part de pierre claire l'empêche de verdir et réchauffe l'ombre.
  */
 function skyLightColors(ambientColor: string, skyTopColor: string, groundColor: string, sunColor: string) {
-  const sky = new Color(ambientColor).lerp(new Color(skyTopColor), 0.45);
-  const bounce = new Color(groundColor).multiply(new Color(sunColor)).multiplyScalar(0.55);
+  const sky = new Color(ambientColor).lerp(new Color(skyTopColor), 0.3);
+  const bounce = new Color(groundColor)
+    .lerp(new Color(STONE_BOUNCE), 0.4)
+    .multiply(new Color(sunColor))
+    .multiplyScalar(0.55);
   return { sky, bounce };
+}
+
+/** 1 quand le zénith est noir, 0 le jour : même seuil que les étoiles (SkyDome). */
+function nightAmount(skyTopColor: string): number {
+  const { r, g, b } = new Color(skyTopColor);
+  return 1 - MathUtils.smoothstep(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.015, 0.09);
 }
 
 /** Exposition du tone mapping : réglage impératif du renderer → frame à demander. */
@@ -499,7 +512,7 @@ export function VoxelScene({
             l'étalonnage et la finition. Le grain passe après : ajouté avant,
             en HDR, il ressortait en points blancs dans les ombres de nuit. */}
         <ToneMapping mode={ToneMappingMode.AGX} />
-        <ColorGrade contrast={GRADE_CONTRAST} saturation={GRADE_SATURATION} />
+        <ColorGrade contrast={GRADE_CONTRAST} saturation={GRADE_SATURATION} night={nightAmount(skyTopColor)} />
         {noiseOpacity > 0 ? <Noise opacity={noiseOpacity} /> : <></>}
         <Vignette eskil={false} offset={vignetteOffset} darkness={vignetteDarkness} />
       </EffectComposer>

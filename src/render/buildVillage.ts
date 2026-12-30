@@ -42,6 +42,7 @@ import {
 } from './parts';
 import { ROOF_DROP_HEIGHT } from './growMaterial';
 import type { CellContext } from './cells/context';
+import { houseSettings } from './cells/houseTints';
 import { standardCellParts } from './cells/standardCellParts';
 import { wallWindowCellParts } from './cells/wallWindowCellParts';
 import { roofCellParts } from './cells/roofCellParts';
@@ -492,6 +493,7 @@ function collectVillageParts(
     const solids: number[] = [];
     // Contextes d'abord : les cheminées se décident par pièce, avant les murs
     // (elles peuvent prendre la place d'une fenêtre).
+    const ownSettings = houseSettings(settings, buildingCells);
     const contexts = buildingCells.map((cell): CellContext => {
       const lamp = roomLamps.get(cell);
       let groundAt: CellContext['groundAt'] = null;
@@ -503,7 +505,7 @@ function collectVillageParts(
         cell,
         lookup,
         groundAt,
-        settings,
+        settings: ownSettings,
         exposedFaces: getExposedFaces(lookup, cell),
         radii: getCornerRadii(lookup, cell, settings),
         // Murs/fondations : propagation tour vers le bas. Toits : check local

@@ -203,7 +203,7 @@ const DEFAULT_STATE: GridState &
 
   wallRoughness: 0.94,
   wallBaseColor: '#f5e6d3',
-  roofBaseColor: '#a65238',
+  roofBaseColor: '#8e5a45',
   spireColor: '#56606c',
 
   windowStoneRoughness: 0.85,
@@ -301,6 +301,8 @@ export function migrateControlState(persisted: unknown, version: number): Persis
     state.ambientIntensity = 1.2;
     state.directionalIntensity = 1.6;
   }
+  // v5 → v6 : tuiles moins saturées.
+  if (version < 6 && state.roofBaseColor === '#a65238') state.roofBaseColor = DEFAULT_STATE.roofBaseColor;
   if (version < 3) {
     const defaults = DEFAULT_STATE as unknown as PersistedState;
     for (const [key, oldDefault] of Object.entries(V2_CHANGED_DEFAULTS)) {
@@ -323,7 +325,7 @@ export const useControlStore = create<ControlState>()(
     }),
     {
       name: 'voxel-control-panel',
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => migrateControlState(persisted, version) as unknown as ControlState,
     },
   ),

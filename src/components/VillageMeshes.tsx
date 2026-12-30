@@ -43,7 +43,7 @@ const WINDOW_GLOW_COLOR = '#ffb45c';
 /** Intensité d'émission à `windowGlow` = 1 — assez pour passer le seuil du bloom. */
 const WINDOW_GLOW_INTENSITY = 2.2;
 /** Lueur des vitres une fois fondue (après opacité), à `windowGlow` = 1. */
-const GLASS_GLOW_INTENSITY = 0.1;
+const GLASS_GLOW_INTENSITY = 0.06;
 /** Teinte de l'appoint de jour des pièces : lumière du ciel entrée par les fenêtres. */
 const INTERIOR_DAY_COLOR = '#fff3e3';
 /** Intensité de la lampe des pièces à `windowGlow` = 1 (× albédo des surfaces). */

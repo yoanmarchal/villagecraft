@@ -150,9 +150,12 @@ export const DETAIL_ROUGHNESS_APPLY = `
   roughnessFactor = max(roughnessFactor, 0.82 * vcDetailRoof);
 `;
 
-/** Relief, après `normal_fragment_maps` : bosses larges + grain fin. */
+/**
+ * Relief, après `normal_fragment_maps` : bosses larges à peine sensibles + grain
+ * fin. Plus fortes (0,022), les bosses froissaient les pierres au soleil comme du cuir.
+ */
 export const DETAIL_NORMAL_APPLY = `
-  normal = vcBumpNormal(-vViewPosition, normal, vcDetailBlotch * 0.022 + vcDetailGrain * 0.0035 + vcDetailTile);
+  normal = vcBumpNormal(-vViewPosition, normal, vcDetailBlotch * 0.006 + vcDetailGrain * 0.0035 + vcDetailTile);
 `;
 
 /** Morceaux GLSL d'un matériau standard hors village (terrain, arbres), voir `injectWorldDetail`. */

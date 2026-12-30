@@ -4,6 +4,7 @@ import { VillageGrid } from '../villageGrid';
 import { buildVillage, CHUNK_SIZE, VillageChunkCache } from './buildVillage';
 import { FLOOR_T, WALL_T } from './geometryCache';
 import { ROOF_DROP_HEIGHT } from './growMaterial';
+import { houseSettings } from './cells/houseTints';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';
 import { PARAPET_H, WALKWAY_H } from './cells/walkwayParts';
 import { BlockType } from '../types';
@@ -643,7 +644,8 @@ describe('masonry', () => {
       }
       return seen;
     };
-    const wallColor = new THREE.Color(SETTINGS.wallBaseColor).getHexString();
+    const { wallBaseColor } = houseSettings(SETTINGS, grid.getOccupiedCells());
+    const wallColor = new THREE.Color(wallBaseColor).getHexString();
     for (const { mat, geometry } of groups) {
       if (mat.masonry && mat.doubleSide) expect([...colorsOf(geometry)]).toEqual([wallColor]);
     }

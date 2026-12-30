@@ -72,8 +72,9 @@ const FRAGMENT_SHADER = `
     color += vec3(0.9, 0.95, 1.0) * star * night * (1.0 - cloud) * smoothstep(0.0, 0.3, direction.y) * 1.6;
 
     // Soleil (ou lune) : disque net, couronne serrée, large halo.
-    float disc = smoothstep(0.99955, 0.99975, sunAlignment);
-    float halo = pow(sunAlignment, 420.0) * 0.9 + pow(sunAlignment, 14.0) * 0.16;
+    // ~1,2° de diamètre : le vrai soleil (0,5°) se perdrait dans le bloom, 3° faisait un ballon.
+    float disc = smoothstep(0.999945, 0.999962, sunAlignment);
+    float halo = pow(sunAlignment, 1400.0) * 0.6 + pow(sunAlignment, 14.0) * 0.12;
     color += uSunLight * (disc * 2.5 + halo) * (1.0 - cloud * 0.75);
 
     gl_FragColor = vec4(color, 1.0);

@@ -18,7 +18,7 @@ import {
   scaleCornerRadii,
 } from '../../utils/cellUtils';
 import type { GridCell } from '../../types';
-import { shades, varyColorBrightness } from '../../colorPalettes';
+import { mixColors, shades, varyColorBrightness } from '../../colorPalettes';
 import * as THREE from 'three';
 import {
   boxGeo,
@@ -45,6 +45,11 @@ const GABLE_Z = 0.466;
 /** Bardage des pignons : chêne grisé, et le fond sombre visible dans ses joints. */
 const GABLE_WOOD = '#7b5a3c';
 const GABLE_BACKING = '#3a2a1c';
+/** Rives et bandeaux d'égout : chêne vieilli, pas la couleur des tuiles. */
+const EDGE_WOOD = '#5a4433';
+/** Tuiles moussues ou noircies : teintes multipliées, plus fréquentes vers l'égout (l'eau y stagne). */
+const TILE_MOSS = '#6f6a45';
+const TILE_SOOT = -0.3;
 const FLUE_W = 0.14; // section de la souche de cheminée                                // plan médian du remplissage de pignon
 
 // Décalages Z des liteaux (4 rangées de tuiles le long du faîtage)
@@ -55,6 +60,13 @@ const TILE_T = 0.02;
 const TILE_LIFT = 0.016;
 const TILE_LAP = 0.03;
 const TILE_GAP = 0.006;
+
+/** Hash stable d'une tuile (jamais Math.random : même toit d'une construction à l'autre). */
+function tileHash(seed: number, row: number, i: number, side: number): number {
+  let h = Math.imul(seed + 11, 374761393) ^ Math.imul(row + 3, 668265263) ^ Math.imul(i * 2 + side + 7, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
 
 export function roofCellParts(ctx: CellContext): Part[] {
   const { cell, lookup, isIsolated, settings } = ctx;
@@ -82,8 +94,10 @@ export function roofCellParts(ctx: CellContext): Part[] {
   });
   const gablePos = axis === 'z' ? !hasFront : !hasRight;
   const gableNeg = axis === 'z' ? !hasBack : !hasLeft;
+  const seed = cell.x * 31 + cell.z * 17;
   const parts = gableRoofParts(settings, {
     axis,
+    seed,
     gablePos,
     gableNeg,
     // Pans selon ±X local : monde ±X si faîtage selon Z ; si faîtage selon X
@@ -108,6 +122,7 @@ export function roofCellParts(ctx: CellContext): Part[] {
     parts.push(
       ...gableRoofParts(settings, {
         axis: across,
+        seed: seed + 5,
         extent: side > 0 ? 'pos' : 'neg',
         gablePos: false,
         gableNeg: false,
@@ -139,6 +154,7 @@ export function gableRoofParts(
     eavePos = true,
     eaveNeg = true,
     flues = [],
+    seed = 0,
     baseY = 0,
     extent = 'full',
     panRunPos = RUN,
@@ -171,6 +187,8 @@ export function gableRoofParts(
     panRunNeg?: number;
     /** Conduits de cheminée, en coordonnées de cellule (non tournées). */
     flues?: Array<{ x: number; z: number }>;
+    /** Décale le semis des tuiles vieillies d'une case à l'autre. */
+    seed?: number;
     baseY?: number;
   },
 ): Part[] {
@@ -213,6 +231,7 @@ export function gableRoofParts(
   const tileW = panelLen / tileCount;
   const tileGeo = stoneBlockGeo(STONE_EDGE.left | STONE_EDGE.right | STONE_EDGE.bottom);
   const tileTones = [-0.1, -0.05, 0, 0.04, 0.08].map((tone) => varyColorBrightness(roofColor, tone));
+  const agedTones = [mixColors(roofColor, TILE_MOSS, 0.55), varyColorBrightness(roofColor, TILE_SOOT)];
   const tileBasis = new THREE.Matrix4();
   const tileX = new THREE.Vector3();
   const tileY = new THREE.Vector3();
@@ -268,7 +287,10 @@ export function gableRoofParts(
         const za = Math.max(0, i * tileW + offset);
         const zb = Math.min(panelLen, (i + 1) * tileW + offset);
         if (zb - za < 0.02) continue;
-        const tone = tileTones[Math.abs(row * 7 + i * 13 + (side > 0 ? 3 : 0)) % tileTones.length];
+        const pick = tileHash(seed, row, i, side);
+        // Vieillie : ~1 tuile sur 5 à l'égout, presque aucune au faîtage.
+        const aged = pick % 100 < 20 * (1 - row / (RISE * TILE_ROWS)) + 2;
+        const tone = aged ? agedTones[(pick >>> 8) % 2] : tileTones[(pick >>> 8) % tileTones.length];
         parts.push({
           ...part(
             tileGeo,
@@ -322,8 +344,8 @@ export function gableRoofParts(
   // Même longueur que les pans : il arrive au nu du bandeau bas de pignon
   // (0.54). Plus long de 6 cm, il dépassait de 3 cm à chaque angle de pignon.
   const eaveGeo = boxGeo(0.044, 0.064, panelLen);
-  if (eavePos) parts.push(part(eaveGeo, colorDark, { roughness: 0.89 }, mul(G, xform([0.518, EAVE_Y - 0.02, zMid]))));
-  if (eaveNeg) parts.push(part(eaveGeo, colorDark, { roughness: 0.89 }, mul(G, xform([-0.518, EAVE_Y - 0.02, zMid]))));
+  if (eavePos) parts.push(part(eaveGeo, EDGE_WOOD, { roughness: 0.89 }, mul(G, xform([0.518, EAVE_Y - 0.02, zMid]))));
+  if (eaveNeg) parts.push(part(eaveGeo, EDGE_WOOD, { roughness: 0.89 }, mul(G, xform([-0.518, EAVE_Y - 0.02, zMid]))));
 
   // ── Pignons ──
   const bargeGeo = boxGeo(SLOPE_LEN, 0.04, 0.05);
@@ -348,8 +370,8 @@ export function gableRoofParts(
         mul(G, xform([0, 0, sign * GABLE_Z], [0, sign === 1 ? 0 : Math.PI, 0])),
       ),
       // Rives (barge boards) le long des pentes
-      part(bargeGeo, colorDark, { roughness: 0.91 }, mul(G, xform([RUN / 2, CENTER_Y, zEnd], [0, 0, -SLOPE_ANG]))),
-      part(bargeGeo, colorDark, { roughness: 0.91 }, mul(G, xform([-RUN / 2, CENTER_Y, zEnd], [0, 0, SLOPE_ANG]))),
+      part(bargeGeo, EDGE_WOOD, { roughness: 0.91 }, mul(G, xform([RUN / 2, CENTER_Y, zEnd], [0, 0, -SLOPE_ANG]))),
+      part(bargeGeo, EDGE_WOOD, { roughness: 0.91 }, mul(G, xform([-RUN / 2, CENTER_Y, zEnd], [0, 0, SLOPE_ANG]))),
     );
     // Bardage : planches de bois verticales, de teintes inégales, du bandeau
     // bas jusqu'aux rives. Chaque planche monte jusqu'à la pente en son milieu ;
@@ -375,7 +397,7 @@ export function gableRoofParts(
     parts.push(
       part(
         gableBottomGeo,
-        colorDark,
+        EDGE_WOOD,
         { roughness: 0.89 },
         mul(G, xform([(bandX0 + bandX1) / 2, EAVE_Y - 0.02, sign * BAND_Z])),
       ),

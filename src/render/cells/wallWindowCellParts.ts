@@ -33,7 +33,7 @@ const DOOR_PLANKS = 5;
 const IRON_COLOR = '#2a2a2e';
 const IRON_MATERIAL = { metalness: 0.6, roughness: 0.5 };
 /** Rideaux : lin, garance, pastel, vert, ocre. */
-const CURTAINS = ['#d8cdb4', '#8a3434', '#3d5a80', '#56704a', '#b8893f'];
+const CURTAINS = ['#cfc5b0', '#7a4640', '#6a7078', '#717363', '#a58a5a'];
 const CLOTH_MATERIAL = { roughness: 1 };
 
 /** Opacité des vitres : assez faible pour voir l'intérieur depuis la rue, de jour comme de nuit. */
