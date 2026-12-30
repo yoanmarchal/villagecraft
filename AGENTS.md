@@ -25,9 +25,11 @@ VillageCraft — a Vite + React + TypeScript app that procedurally generates a 3
 - **Persisted defaults**: a new default never reaches existing users by itself — bump the store `version` and extend `migrateControlState()` in [src/store/controlStore.ts](src/store/controlStore.ts) (tested).
 - **Tests**: geometry tests intercept the real builders during `buildVillage` with `vi.mock` (see `furnitureParts.test.ts`).
 
-## No performance regression
+## Performance budget (phone and PC)
 
-Never hand over a change that makes the app slower — the user treats it as a bug. Before presenting any change to rendering, geometry or the build, measure it A/B on the same machine (the change, then `git stash` for the baseline): `npm run perf` (build, click, GPU memory, meshes) and `npm run perf:fps` (frames per second on the real GPU, 12 × 12 and 20 × 20). A lower frame rate or a slower click at any size is a regression: fix it or drop the change, even when another metric improved. Instancing stones and tiles (`InstancedBufferGeometry`, per-instance matrix, shape rebuilt in the vertex shader) halved GPU memory but cost 13 % of the frame rate at 20 × 20 (and the user saw 244 → ~100 fps) and up to +40 ms per click: it was reverted.
+The app must run smoothly on a phone and on a PC: 60 frames per second aimed for, 45 at the very least, on both. [src/render/qualityBudget.ts](src/render/qualityBudget.ts) lowers the quality when a machine cannot keep up ([docs/rendering.md](docs/rendering.md)); it is a safety net, not a licence to spend.
+
+Before presenting any change to rendering, geometry or the build, measure it A/B on the same machine (the change, then `git stash` for the baseline): `npm run perf` (build, click, GPU memory, meshes) and `npm run perf:fps` (frames per second on the real GPU, 12 × 12 and 20 × 20). A desktop GPU hides what a phone pays: report every loss, even small, and say which device was measured. A loss of a few per cent is acceptable when the visual gain is worth it; a clear drop or a slower click is a regression: fix it or drop the change, even when another metric improved. Instancing stones and tiles (`InstancedBufferGeometry`, per-instance matrix, shape rebuilt in the vertex shader) halved GPU memory but cost 13 % of the frame rate at 20 × 20 (and the user saw 244 → ~100 fps) and up to +40 ms per click: it was reverted.
 
 ## Do not reintroduce
 

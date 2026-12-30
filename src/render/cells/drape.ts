@@ -15,6 +15,7 @@ const _normal = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _lift = new THREE.Matrix4();
 const _back = new THREE.Matrix4();
+const _stretch = new THREE.Matrix4();
 
 /** Pente du terrain en (x, z) : (∂h/∂x, ∂h/∂z). */
 export function slopeAt(heightAt: HeightFn, x: number, z: number): [number, number] {
@@ -25,12 +26,18 @@ export function slopeAt(heightAt: HeightFn, x: number, z: number): [number, numb
 /**
  * Matrice à pré-multiplier à un part posé sur y = 0 : rotation qui amène la
  * verticale sur la normale du terrain, autour du point d'appui (x, z), puis
- * translation à la hauteur du sol en ce point.
+ * translation à la hauteur du sol en ce point. Étiré dans le sens de la pente
+ * d'autant que la rotation l'y raccourcit : vu de dessus, un pavé garde son
+ * emprise, sans trou jusqu'au suivant.
  */
 export function drapeMatrix(heightAt: HeightFn, x: number, z: number): THREE.Matrix4 {
   const [sx, sz] = slopeAt(heightAt, x, z);
   _quat.setFromUnitVectors(UP, _normal.set(-sx, 1, -sz).normalize());
   _lift.makeTranslation(x, heightAt(x, z), z);
   _back.makeTranslation(-x, 0, -z);
-  return new THREE.Matrix4().makeRotationFromQuaternion(_quat).premultiply(_lift).multiply(_back);
+  // I + (1/cos θ − 1) d dᵀ, d = direction horizontale de la pente.
+  const steepness = sx * sx + sz * sz;
+  const k = steepness > 0 ? (Math.sqrt(1 + steepness) - 1) / steepness : 0;
+  _stretch.set(1 + k * sx * sx, 0, k * sx * sz, 0, 0, 1, 0, 0, k * sx * sz, 0, 1 + k * sz * sz, 0, 0, 0, 0, 1);
+  return new THREE.Matrix4().makeRotationFromQuaternion(_quat).multiply(_stretch).premultiply(_lift).multiply(_back);
 }

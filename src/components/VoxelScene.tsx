@@ -6,11 +6,15 @@ import type { GridCell } from '../types';
 import { VillageMeshes } from './VillageMeshes';
 import { PlacementPreview } from './PlacementPreview';
 import { SkyDome } from './SkyDome';
+import { wearMap } from '../render/grass';
 import { Terrain } from './Terrain';
 import { Trees } from './Trees';
 import { WalkControls } from './WalkControls';
 import { CameraFloor } from './CameraFloor';
 import { GestureTracker, type GestureState } from './GestureTracker';
+import { QualityGovernor } from './QualityGovernor';
+import { QUALITY_LEVELS } from '../render/qualityBudget';
+import { isTouchOnly } from '../utils/device';
 import { GridLines } from './GridLines';
 import { CameraBridge, ScreenshotBridge } from './SceneBridges';
 import { createBoxWorld } from '../walk/walkWorld';
@@ -200,6 +204,10 @@ export function VoxelScene({
   // Sans dépendances, exprès : lumière, arbres ou relief, tout changement de la
   // scène passe par un rendu d'ici — jamais les mouvements de la caméra.
   useLayoutEffect(requestShadowUpdate);
+  // Budget d'image (qualityBudget.ts) : un téléphone part un cran plus bas, puis on mesure.
+  const [startLevel] = useState(() => (isTouchOnly() ? 1 : 0));
+  const [qualityLevel, setQualityLevel] = useState(startLevel);
+  const quality = QUALITY_LEVELS[qualityLevel];
   const showPerfMonitor = useControlStore((state) => state.showPerfMonitor);
   const {
     ambientIntensity,
@@ -245,6 +253,10 @@ export function VoxelScene({
   // génération, le nouveau terrain s'affichait sous l'ancien village).
   const [shownRelief, setShownRelief] = useState(relief);
   const ground = useMemo(() => createGround(cells, toWorldPosition, relief), [cells, toWorldPosition, relief]);
+  const wear = useMemo(() => {
+    const built = new Set(cells.filter(({ y }) => y === 0).map(({ x, z }) => `${x},${z}`));
+    return wearMap((x, z) => built.has(`${x},${z}`), gridWidth, gridDepth);
+  }, [cells, gridWidth, gridDepth]);
   const cameraFloor = useMemo(
     () => (x: number, z: number) => groundHeight(x, z, flatRadius, shownRelief),
     [flatRadius, shownRelief],
@@ -286,7 +298,7 @@ export function VoxelScene({
       cancelled = true;
     };
   }, [aoEnabled, AmbientOcclusion]);
-  const showAo = aoEnabled && AmbientOcclusion !== null;
+  const showAo = aoEnabled && quality.ambientOcclusion && AmbientOcclusion !== null;
 
   // Position écran du pointerdown : le clic gauche/droit glissé sert aussi à
   // OrbitControls (rotation/pan), on n'agit donc qu'au pointerup, et
@@ -387,7 +399,7 @@ export function VoxelScene({
       // continu (~200 frames/s pour une scène immobile) : à couper avant de
       // profiler (son libellé le dit, voir debugControls.ts).
       frameloop={showPerfMonitor ? 'always' : 'demand'}
-      dpr={[1, 2]}
+      dpr={[1, quality.dpr]}
       camera={{ position: cameraPosition, fov: 45, near: 0.1, far: 1000 }}
       gl={{ antialias: true }}
       onContextMenu={(event) => event.preventDefault()}
@@ -427,12 +439,17 @@ export function VoxelScene({
       <ScreenshotBridge />
       <CameraBridge />
       <GestureTracker gesture={gestureRef} />
+      <QualityGovernor startLevel={startLevel} onLevel={setQualityLevel} />
       <Terrain
         grassColor={groundColor}
         roughness={groundRoughness}
         flatRadius={flatRadius}
         reach={landscapeReach}
         relief={shownRelief}
+        gridWidth={gridWidth}
+        gridDepth={gridDepth}
+        wear={wear}
+        tufts={quality.tufts}
       />
       <Trees
         gridSize={Math.max(gridWidth, gridDepth)}

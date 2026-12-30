@@ -1,0 +1,168 @@
+/**
+ * L'herbe autour du village : son usure et ses touffes. Pur et déterministe.
+ *
+ * Toute case vide de la grille est pavée : l'herbe commence au bord de la
+ * grille. On y passe et on y piétine — terre battue au pied des murs, sentier
+ * au débouché de chaque rue. Une carte d'un texel par case le dit au shader
+ * (`GRASS_ALBEDO`), qui en brouille le bord avec son bruit.
+ */
+
+import { createValueNoise } from '../utils/noise';
+import { groundHeight, hash2 } from './landscape';
+import type { Relief } from './relief';
+import { meters } from '../config/scale';
+
+/** Cases d'herbe couvertes par la carte autour de la grille. */
+export const WEAR_MARGIN = 6;
+/** Usure au bord de la grille (contre un mur, contre une cour), et au départ d'un sentier. */
+const WEAR_EDGE = 0.5;
+const WEAR_PATH = 0.95;
+/** Longueur d'un sentier (cases) avant que l'herbe ne se referme. */
+const PATH_LENGTH = 5;
+
+export interface WearMap {
+  /** Usure 0 – 255, ligne par ligne (z puis x), marge comprise. */
+  data: Uint8Array<ArrayBuffer>;
+  width: number;
+  depth: number;
+}
+
+/** `builtAt` : la case (de la grille) porte un bâtiment au sol. */
+export function wearMap(builtAt: (x: number, z: number) => boolean, gridWidth: number, gridDepth: number): WearMap {
+  const width = gridWidth + 2 * WEAR_MARGIN;
+  const depth = gridDepth + 2 * WEAR_MARGIN;
+  const data = new Uint8Array(width * depth);
+  const raise = (x: number, z: number, wear: number) => {
+    const i = (z + WEAR_MARGIN) * width + x + WEAR_MARGIN;
+    data[i] = Math.max(data[i], Math.round(255 * wear));
+  };
+  for (let z = -1; z <= gridDepth; z += 1) for (let x = -1; x <= gridWidth; x += 1) raise(x, z, WEAR_EDGE);
+
+  // Débouché d'une rue : case de bord vide, serrée contre un bâtiment du même bord.
+  const exits = (length: number, at: (i: number) => boolean, path: (i: number, step: number, wear: number) => void) => {
+    for (let i = 0; i < length; i += 1) {
+      if (at(i) || !((i > 0 && at(i - 1)) || (i < length - 1 && at(i + 1)))) continue;
+      for (let step = 0; step <= PATH_LENGTH; step += 1) path(i, step, WEAR_PATH * (1 - step / (PATH_LENGTH + 1)));
+    }
+  };
+  const lastX = gridWidth - 1;
+  const lastZ = gridDepth - 1;
+  exits(
+    gridWidth,
+    (x) => builtAt(x, 0),
+    (x, step, wear) => raise(x, -step, wear),
+  );
+  exits(
+    gridWidth,
+    (x) => builtAt(x, lastZ),
+    (x, step, wear) => raise(x, lastZ + step, wear),
+  );
+  exits(
+    gridDepth,
+    (z) => builtAt(0, z),
+    (z, step, wear) => raise(-step, z, wear),
+  );
+  exits(
+    gridDepth,
+    (z) => builtAt(lastX, z),
+    (z, step, wear) => raise(lastX + step, z, wear),
+  );
+  return { data, width, depth };
+}
+
+/** Une touffe : pied (monde), échelle et orientation. */
+export interface Tuft {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  rotation: number;
+}
+
+/** Largeur (monde) de la couronne de touffes autour de la grille. */
+const TUFT_RING = 6;
+/** Pas du semis : une touffe candidate par maille. */
+const TUFT_SPACING = 0.3;
+/** Les touffes poussent par plaques : semées au hasard, elles se lisaient comme des points. */
+const clumpNoise = createValueNoise(52361);
+
+export function scatterTufts(gridWidth: number, gridDepth: number, flatRadius: number, relief: Relief): Tuft[] {
+  const tufts: Tuft[] = [];
+  const halfX = gridWidth / 2;
+  const halfZ = gridDepth / 2;
+  const nx = Math.ceil((halfX + TUFT_RING) / TUFT_SPACING);
+  const nz = Math.ceil((halfZ + TUFT_RING) / TUFT_SPACING);
+  for (let iz = -nz; iz <= nz; iz += 1) {
+    for (let ix = -nx; ix <= nx; ix += 1) {
+      const x = (ix + hash2(ix, iz, 21) - 0.5) * TUFT_SPACING;
+      const z = (iz + hash2(ix, iz, 22) - 0.5) * TUFT_SPACING;
+      const edge = Math.max(Math.abs(x) - halfX, Math.abs(z) - halfZ);
+      if (edge < 0.06 || edge > TUFT_RING) continue;
+      // Plus clairsemées en s'éloignant : la couronne n'a pas de bord visible.
+      const clump = Math.max(0, clumpNoise(x * 0.9, z * 0.9) - 0.42) * 3.5;
+      if (hash2(ix, iz, 23) > clump * (1 - edge / TUFT_RING)) continue;
+      const scale = 0.5 + 0.35 * Math.min(1, clump) + 0.45 * hash2(ix, iz, 24);
+      tufts.push({ x, y: groundHeight(x, z, flatRadius, relief), z, scale, rotation: hash2(ix, iz, 25) * Math.PI * 2 });
+    }
+  }
+  return tufts;
+}
+
+/** Distance caméra où les touffes commencent à rentrer dans le sol, puis où il n'en reste rien. */
+export const TUFT_FADE = [8, 13] as const;
+
+/** Une touffe peut-elle encore se voir d'ici ? Sinon le mesh entier n'est pas dessiné. */
+export function tuftsInSight(x: number, y: number, z: number, gridWidth: number, gridDepth: number): boolean {
+  const dx = Math.max(0, Math.abs(x) - gridWidth / 2 - TUFT_RING);
+  const dz = Math.max(0, Math.abs(z) - gridDepth / 2 - TUFT_RING);
+  // Sol modelé au plus haut (SCULPT_MAX_STEPS) compris.
+  return Math.hypot(dx, Math.max(0, y - 4), dz) < TUFT_FADE[1];
+}
+
+/** Hauteur d'une touffe à l'échelle 1. */
+export const TUFT_HEIGHT = meters(0.38);
+
+/** Lecture de la carte d'usure (déclarations communes aux deux étages du shader). */
+export const WEAR_GLSL = `
+  uniform sampler2D uWear;
+  // Taille de la carte (cases), centrée sur le village.
+  uniform vec2 uWearSize;
+  float vcWear(vec2 p) {
+    return textureLod(uWear, p / uWearSize + 0.5, 0.0).r;
+  }
+`;
+
+/** Albédo de l'herbe : terrain et touffes, pour que l'une se fonde dans l'autre. */
+export const GRASS_ALBEDO = `
+  {
+    float grassNear = 1.0 - smoothstep(4.0, 22.0, length(vViewPosition));
+    float flowerNear = 1.0 - smoothstep(3.0, 11.0, length(vViewPosition));
+    vec3 grassPos = vec3(vDetailPos.x, 0.0, vDetailPos.z);
+    float grassField = vcFbm(grassPos * 0.07 + 5.3);
+    float grassMottle = vcFbm(grassPos * 0.9 + 1.7);
+    float grassBlade = vcNoise(grassPos * 46.0) * grassNear;
+
+    // Plages plus sèches (jaunies) ou plus grasses (sombres), à l'échelle d'un pré.
+    vec3 grassDry = diffuseColor.rgb * vec3(1.04, 1.0, 0.8);
+    vec3 grassLush = diffuseColor.rgb * vec3(0.6, 0.8, 0.58);
+    diffuseColor.rgb = mix(grassLush, grassDry, smoothstep(0.3, 0.68, grassField));
+
+    // Usure : herbe rase et jaunie, puis terre battue, à bord déchiqueté.
+    float wear = vcWear(vDetailPos.xz);
+    float wearEdge = wear + ((grassMottle - 0.44) * 1.1 + (grassBlade - 0.5 * grassNear) * 0.12) * step(0.001, wear);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.165, 0.075), smoothstep(0.12, 0.45, wearEdge) * 0.6);
+    float bare = smoothstep(0.38, 0.62, wearEdge);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.152, 0.1), bare * 0.88);
+
+    diffuseColor.rgb *= 0.62 + 0.56 * grassMottle + (grassBlade - 0.5 * grassNear) * 0.3;
+
+    // Semis de fleurs des champs, de près seulement (un point par cellule de bruit).
+    vec3 flowerCell = grassPos * 30.0;
+    float flowerSeed = vcHash(floor(flowerCell));
+    float flower = step(0.988, flowerSeed) * smoothstep(0.26, 0.16, length(fract(flowerCell).xz - 0.5))
+      * flowerNear * smoothstep(0.4, 0.6, grassMottle) * (1.0 - bare);
+    diffuseColor.rgb = mix(diffuseColor.rgb, flowerSeed > 0.994 ? vec3(0.95, 0.9, 0.78) : vec3(0.92, 0.74, 0.2), flower);
+
+    vcDetailHeight = grassMottle * 0.05 + grassBlade * 0.004;
+  }
+`;
