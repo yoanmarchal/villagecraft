@@ -456,6 +456,7 @@ export function VoxelScene({
         flatRadius={flatRadius}
         reach={landscapeReach}
         relief={shownRelief}
+        shadowHalf={shadowHalf}
       />
       <GridLines width={gridWidth} depth={gridDepth} relief={shownRelief} />
       {walkWorld ? <WalkControls world={walkWorld} /> : <CameraFloor heightAt={cameraFloor} />}

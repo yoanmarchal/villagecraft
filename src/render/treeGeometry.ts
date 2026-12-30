@@ -1,0 +1,310 @@
+/**
+ * Formes des arbres (Trees.tsx), en trois niveaux de détail : de près, un
+ * vrai feuillage — des feuilles une à une autour d'un cœur sombre, des
+ * branches de sapin ; à mi-distance des masses ; au loin une silhouette.
+ *
+ * Couleurs par sommet, assombries vers le bas et le cœur (fausse occlusion).
+ * Les normales du feuillage partent du centre du houppier, pas de la feuille :
+ * il s'éclaire comme un volume, sans papillotement.
+ */
+
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TREE_TRUNKS, type TreeKind } from './landscape';
+
+export interface TreeShapes {
+  /** Du plus détaillé au plus simple, voir `TREE_LOD_DISTANCES`. */
+  levels: readonly [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  /** Porte l'ombre de tous les niveaux, un peu en retrait du feuillage pour ne pas le tacher. */
+  shadow: THREE.BufferGeometry;
+}
+
+/** Distance caméra où finit le niveau 0, puis le niveau 1. */
+export const TREE_LOD_DISTANCES = [27, 48] as const;
+
+const TRUNK_COLOR = new THREE.Color('#564c40');
+const BROADLEAF_COLOR = new THREE.Color('#5f7d3c');
+const CONIFER_COLOR = new THREE.Color('#3c5e42');
+
+const { smoothstep } = THREE.MathUtils;
+
+/** Pseudo-aléatoire stable (jamais Math.random : géométrie identique d'un montage à l'autre). */
+const hash = (x: number, y: number, z: number) => {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** Bosses lisses (somme de sinus) : un houppier modelé, pas hérissé. */
+const lump = (x: number, y: number, z: number) =>
+  Math.sin(x * 5.3 + y * 1.7) * Math.sin(y * 4.1 + z * 2.3) * Math.sin(z * 4.7 + x * 1.3);
+
+/** Colore tous les sommets ; `shade(y)` module la luminosité selon la hauteur. */
+function paint(geometry: THREE.BufferGeometry, color: THREE.Color, shade: (y: number) => number = () => 1) {
+  const position = geometry.attributes.position;
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    const k = shade(position.getY(i));
+    colors.set([color.r * k, color.g * k, color.b * k], i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+/** Fusionne des volumes : position + couleur, soudés, normales lissées. */
+function solid(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  for (const part of parts) {
+    part.deleteAttribute('uv');
+    part.deleteAttribute('normal');
+  }
+  const flat = parts.map((part) => (part.index ? part.toNonIndexed() : part));
+  const merged = mergeVertices(mergeGeometries(flat));
+  merged.computeVertexNormals();
+  for (const part of [...parts, ...flat]) part.dispose();
+  return merged;
+}
+
+/** Feuillage en petites facettes : sommets, normales et teintes écrits un à un. */
+class Foliage {
+  private positions: number[] = [];
+  private normals: number[] = [];
+  private colors: number[] = [];
+  private index: number[] = [];
+
+  /** Ajoute un éventail de triangles (`points[0]` = pivot) d'une seule teinte et d'une seule normale. */
+  fan(points: THREE.Vector3[], normal: THREE.Vector3, color: THREE.Color, shades: number[]): void {
+    const first = this.positions.length / 3;
+    points.forEach((p, i) => {
+      this.positions.push(p.x, p.y, p.z);
+      this.normals.push(normal.x, normal.y, normal.z);
+      this.colors.push(color.r * shades[i], color.g * shades[i], color.b * shades[i]);
+      if (i >= 2) this.index.push(first, first + i - 1, first + i);
+    });
+  }
+
+  build(): THREE.BufferGeometry {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
+    geometry.setIndex(this.index);
+    return geometry;
+  }
+}
+
+/** Réunit un volume et son feuillage (mêmes attributs, normales gardées telles quelles). */
+function withFoliage(volume: THREE.BufferGeometry, foliage: Foliage): THREE.BufferGeometry {
+  const leaves = foliage.build();
+  const merged = mergeGeometries([volume, leaves]);
+  volume.dispose();
+  leaves.dispose();
+  return merged;
+}
+
+/** Masses du houppier d'un feuillu : centre et rayon. */
+const BLOBS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0, 1.85, 0, 0.72],
+  [0.58, 1.55, 0.14, 0.48],
+  [-0.52, 1.62, -0.24, 0.52],
+  [0.08, 1.5, 0.58, 0.45],
+  [-0.1, 1.52, -0.58, 0.43],
+  [-0.14, 2.32, -0.06, 0.48],
+  [0.36, 2.16, 0.28, 0.4],
+  [-0.44, 2.02, 0.34, 0.38],
+];
+/** Aplatissement vertical des masses. */
+const BLOB_FLAT = 0.86;
+/** Plus sombre dessous et au cœur, plus clair au sommet. */
+const canopyShade = (y: number) => 0.5 + 0.5 * smoothstep(y, 1.1, 2.5);
+
+function blobs(detail: number, scale: number, count: number, dim: number): THREE.BufferGeometry[] {
+  return BLOBS.slice(0, count).map(([x, y, z, radius]) => {
+    const blob = new THREE.IcosahedronGeometry(radius * scale, detail);
+    const position = blob.attributes.position;
+    for (let k = 0; k < position.count; k += 1) {
+      const [px, py, pz] = [position.getX(k), position.getY(k), position.getZ(k)];
+      const noise = hash(Math.round(px * 99) + x, Math.round(py * 99) + y, Math.round(pz * 99) + z) - 0.5;
+      const bump = 1 + 0.2 * lump(px + x, py + y, pz + z) + 0.16 * noise;
+      position.setXYZ(k, px * bump + x, py * bump * BLOB_FLAT + y, pz * bump + z);
+    }
+    return paint(blob, BROADLEAF_COLOR, (h) => dim * canopyShade(h));
+  });
+}
+
+function trunkOf(kind: TreeKind, sides: number): THREE.BufferGeometry {
+  const { radius, top, height } = TREE_TRUNKS[kind];
+  const trunk = new THREE.CylinderGeometry(top, radius, height, sides, sides > 5 ? 4 : 1);
+  return paint(trunk.translate(0, height / 2, 0), TRUNK_COLOR);
+}
+
+/** Maîtresses branches d'un feuillu : [inclinaison, orientation, départ]. */
+const LIMBS = [
+  [0.55, 0.3, 0.8],
+  [0.6, 2.4, 0.92],
+  [0.5, 4.3, 0.98],
+  [0.45, 5.4, 0.72],
+];
+
+function broadleafNear(): THREE.BufferGeometry {
+  const limbs = LIMBS.map(([lean, turn, from]) =>
+    paint(
+      new THREE.CylinderGeometry(0.022, 0.055, 0.95, 5)
+        .translate(0, 0.45, 0)
+        .rotateZ(lean)
+        .rotateY(turn)
+        .translate(0, from, 0),
+      TRUNK_COLOR,
+    ),
+  );
+  const volume = solid([trunkOf('broadleaf', 9), ...limbs, ...blobs(1, 0.7, BLOBS.length, 0.3)]);
+
+  const foliage = new Foliage();
+  const centre = new THREE.Vector3(0, 1.7, 0);
+  const out = new THREE.Vector3();
+  const base = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  BLOBS.forEach(([bx, by, bz, radius], b) => {
+    const sprigs = Math.round(640 * radius * radius);
+    for (let i = 0; i < sprigs; i += 1) {
+      // Répartition régulière sur la sphère (spirale de Fibonacci).
+      const v = 1 - (2 * (i + 0.5)) / sprigs;
+      const ring = Math.sqrt(1 - v * v);
+      const turn = i * 2.39996 + b;
+      out.set(Math.cos(turn) * ring, v, Math.sin(turn) * ring);
+      const reach = radius * (0.74 + 0.36 * hash(i, b, 1)) * (1 + 0.2 * lump(out.x + bx, out.y + by, out.z + bz));
+      base.set(bx + out.x * reach, by + out.y * reach * BLOB_FLAT, bz + out.z * reach);
+      // Cachée au cœur d'une masse voisine : inutile de la dessiner.
+      const buried = BLOBS.some(
+        ([x, y, z, r], other) => other !== b && Math.hypot(base.x - x, (base.y - y) / BLOB_FLAT, base.z - z) < r * 0.8,
+      );
+      if (buried) continue;
+      normal.copy(base).sub(centre).normalize().lerp(out, 0.5).normalize();
+      for (let leaf = 0; leaf < 5; leaf += 1) {
+        const a = hash(i, b, leaf + 2) * Math.PI * 2;
+        const length = 0.075 + 0.055 * hash(i, b, leaf + 9);
+        // La feuille part dans le plan tangent, un peu vers l'extérieur, et retombe.
+        across.set(Math.cos(a), hash(i, b, leaf + 5) - 0.7, Math.sin(a)).normalize();
+        along.copy(across).addScaledVector(out, 0.45).normalize();
+        across.crossVectors(along, normal).normalize();
+        const tone = canopyShade(base.y) * smoothstep(reach / radius, 0.45, 1.1) * (0.95 + 0.5 * hash(i, b, leaf + 13));
+        const at = (t: number, w: number) =>
+          base
+            .clone()
+            .addScaledVector(along, length * t)
+            .addScaledVector(across, length * w);
+        foliage.fan([at(0, 0), at(0.5, 0.3), at(1, 0), at(0.5, -0.3)], normal, BROADLEAF_COLOR, [
+          tone * 0.75,
+          tone,
+          tone * 1.15,
+          tone,
+        ]);
+      }
+    }
+  });
+  return withFoliage(volume, foliage);
+}
+
+/** Étages d'un conifère : hauteur, rayon et tombée des branches. */
+const TIERS = 15;
+const tier = (i: number) => {
+  const t = i / (TIERS - 1);
+  return { y: 0.72 + 2.35 * t ** 0.92, radius: 0.74 * (1 - t) ** 0.85 + 0.07, droop: 0.3 - 0.12 * t };
+};
+const CONIFER_TOP = 3.3;
+const coniferShade = (y: number) => 0.55 + 0.45 * smoothstep(y, 0.5, 3);
+
+/** Cônes emboîtés : le cœur d'un sapin de près, et toute sa forme de loin. */
+function cones(count: number, sides: number, scale: number, dim: number): THREE.BufferGeometry[] {
+  const bottom = 0.5;
+  return Array.from({ length: count }, (_, i) => {
+    const t = i / count;
+    const y0 = bottom + (CONIFER_TOP - bottom) * t;
+    const height = ((CONIFER_TOP - bottom) / count) * (i === count - 1 ? 1 : 1.55);
+    const radius = scale * (0.8 * (1 - t) ** 0.85 + 0.05);
+    const cone = new THREE.ConeGeometry(radius, height, sides, 1, true);
+    const position = cone.attributes.position;
+    for (let k = 0; k < position.count; k += 1) {
+      // Bord dentelé : une pointe sur deux retombe.
+      if (position.getY(k) > 0) continue;
+      const angle = Math.atan2(position.getZ(k), position.getX(k));
+      const tooth = 1 + 0.16 * Math.sin((angle * sides) / 2 + i * 1.9);
+      position.setXYZ(k, position.getX(k) * tooth, position.getY(k) - 0.1 * (tooth - 1) * 4, position.getZ(k) * tooth);
+    }
+    cone.rotateY(i * 1.1).translate(0, y0 + height / 2, 0);
+    return paint(cone, CONIFER_COLOR, (y) => dim * coniferShade(y) * (0.62 + 0.38 * smoothstep(y, y0, y0 + height)));
+  });
+}
+
+function coniferNear(): THREE.BufferGeometry {
+  const volume = solid([trunkOf('conifer', 7), ...cones(5, 9, 0.5, 0.28)]);
+  const foliage = new Foliage();
+  const normal = new THREE.Vector3();
+  for (let i = 0; i < TIERS; i += 1) {
+    const { y, radius, droop } = tier(i);
+    const branches = Math.round(8 + 9 * radius);
+    for (let j = 0; j < branches; j += 1) {
+      const angle = ((j + 0.5 * (i % 2) + 0.5 * (hash(i, j, 1) - 0.5)) / branches) * Math.PI * 2;
+      const length = radius * (0.85 + 0.3 * hash(i, j, 2));
+      const [dx, dz] = [Math.cos(angle), Math.sin(angle)];
+      const lift = 0.05 * (hash(i, j, 3) - 0.5);
+      /** Point de la branche : `t` le long, `w` en travers ; elle retombe puis se redresse à la pointe. */
+      const at = (t: number, w: number, dy = 0) =>
+        new THREE.Vector3(
+          dx * length * t - dz * w,
+          y + lift + dy - droop * length * (1.5 * t - 0.5 * t * t) * 1.6,
+          dz * length * t + dx * w,
+        );
+      normal.set(dx * 0.75, 0.65, dz * 0.75).normalize();
+      const tone = coniferShade(y) * (0.8 + 0.4 * hash(i, j, 4));
+      // Rameaux de part et d'autre, de plus en plus courts vers la pointe.
+      const RAMEAUX = 4;
+      for (let k = 0; k < RAMEAUX; k += 1) {
+        const t = 0.22 + (0.62 * k) / (RAMEAUX - 1);
+        const w = length * 0.42 * (1.1 - t);
+        for (const side of [-1, 1]) {
+          foliage.fan(
+            [at(t - 0.13, 0, 0.012), at(t + 0.24, side * w, -0.03), at(t + 0.17, 0, 0.012)],
+            normal,
+            CONIFER_COLOR,
+            [tone * (0.45 + 0.4 * t), tone * 1.12, tone * (0.6 + 0.4 * t)],
+          );
+        }
+      }
+      foliage.fan([at(0.8, -0.03), at(1.06, 0), at(0.8, 0.03)], normal, CONIFER_COLOR, [tone, tone * 1.25, tone]);
+    }
+  }
+  // Flèche.
+  for (let j = 0; j < 3; j += 1) {
+    const a = (j / 3) * Math.PI;
+    const w = new THREE.Vector3(Math.cos(a) * 0.05, 3.0, Math.sin(a) * 0.05);
+    foliage.fan(
+      [w, new THREE.Vector3(0, CONIFER_TOP + 0.1, 0), new THREE.Vector3(-w.x, 3.0, -w.z)],
+      normal.set(0, 1, 0),
+      CONIFER_COLOR,
+      [1, 1.2, 1],
+    );
+  }
+  return withFoliage(volume, foliage);
+}
+
+export function treeShapes(kind: TreeKind): TreeShapes {
+  if (kind === 'broadleaf') {
+    return {
+      levels: [
+        broadleafNear(),
+        solid([trunkOf(kind, 5), ...blobs(1, 1.03, BLOBS.length, 0.92)]),
+        solid([trunkOf(kind, 3), ...blobs(0, 1.12, 5, 0.9)]),
+      ],
+      shadow: solid([trunkOf(kind, 5), ...blobs(1, 0.84, BLOBS.length, 1)]),
+    };
+  }
+  return {
+    levels: [
+      coniferNear(),
+      solid([trunkOf(kind, 4), ...cones(7, 12, 1, 1)]),
+      solid([trunkOf(kind, 3), ...cones(4, 6, 0.95, 0.9)]),
+    ],
+    shadow: solid([trunkOf(kind, 4), ...cones(6, 10, 0.72, 1)]),
+  };
+}

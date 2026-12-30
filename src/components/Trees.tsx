@@ -1,22 +1,21 @@
 /**
- * Arbres du paysage, hors de la grille : deux `InstancedMesh` (feuillus,
- * conifères), placés par `scatterTrees()` (landscape.ts, déterministe).
- * Décor pur — jamais raycasté : les clics passent par le plan invisible de
- * VoxelScene.
+ * Arbres du paysage, hors de la grille (feuillus, conifères), placés par
+ * `scatterTrees()` (landscape.ts, déterministe). Décor pur — jamais raycasté :
+ * les clics passent par le plan invisible de VoxelScene.
  *
- * Chaque essence est une seule géométrie fusionnée (tronc + houppier) aux
- * couleurs par sommet, assombries vers le bas du feuillage (fausse occlusion) ;
- * la teinte varie par instance (`instanceColor`) et un bruit monde marbre le
- * feuillage (surfaceDetail.ts).
+ * Trois niveaux de détail selon la distance à la caméra (treeGeometry.ts), un
+ * `InstancedMesh` par niveau et par essence ; les arbres changent de mesh quand
+ * la caméra s'est assez déplacée. L'ombre vient d'un mesh à part, le même à
+ * toute distance : tourner autour du village ne redessine pas la carte d'ombre.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { scatterTrees, TREE_TRUNKS, treeScale, type TreeInstance, type TreeKind } from '../render/landscape';
+import { scatterTrees, treeScale, type TreeInstance, type TreeKind } from '../render/landscape';
 import type { Relief } from '../render/relief';
 import { injectWorldDetail } from '../render/surfaceDetail';
+import { TREE_LOD_DISTANCES, treeShapes, type TreeShapes } from '../render/treeGeometry';
 
 interface TreesProps {
   gridSize: number;
@@ -25,119 +24,8 @@ interface TreesProps {
   reach: number;
   /** Relief du terrain aux abords du village (relief.ts). */
   relief: Relief;
-}
-
-const TRUNK_COLOR = new THREE.Color('#5b4636');
-const BROADLEAF_COLOR = new THREE.Color('#5d8239');
-const CONIFER_COLOR = new THREE.Color('#3d6645');
-
-/** Pseudo-aléatoire stable par sommet (jamais Math.random : géométrie identique d'un montage à l'autre). */
-const vertexHash = (x: number, y: number, z: number) => {
-  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
-  return s - Math.floor(s);
-};
-
-/** Colore tous les sommets d'une géométrie ; `shade(y)` module la luminosité selon la hauteur. */
-function paint(geometry: THREE.BufferGeometry, color: THREE.Color, shade: (y: number) => number = () => 1) {
-  const position = geometry.attributes.position;
-  const colors = new Float32Array(position.count * 3);
-  for (let i = 0; i < position.count; i += 1) {
-    const k = shade(position.getY(i));
-    colors[i * 3] = color.r * k;
-    colors[i * 3 + 1] = color.g * k;
-    colors[i * 3 + 2] = color.b * k;
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
-/** Position + couleur seulement, soudé, normales lissées : les primitives fusionnées doivent avoir les mêmes attributs. */
-function finish(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  for (const part of parts) {
-    part.deleteAttribute('uv');
-    part.deleteAttribute('normal');
-  }
-  const merged = mergeVertices(mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))));
-  merged.computeVertexNormals();
-  for (const part of parts) part.dispose();
-  return merged;
-}
-
-/** Bosses lisses (somme de sinus) : un houppier modelé, pas hérissé. */
-const lump = (x: number, y: number, z: number) =>
-  Math.sin(x * 5.3 + y * 1.7) * Math.sin(y * 4.1 + z * 2.3) * Math.sin(z * 4.7 + x * 1.3);
-
-/** Feuillu : tronc évasé, deux maîtresses branches, houppier fait de masses bosselées. */
-function broadleafGeometry(): THREE.BufferGeometry {
-  const { radius, top, height } = TREE_TRUNKS.broadleaf;
-  const trunk = paint(new THREE.CylinderGeometry(top, radius, height, 8, 3).translate(0, height / 2, 0), TRUNK_COLOR);
-  const branches = [
-    [0.5, 0.26],
-    [-0.45, -0.3],
-  ].map(([lean, turn]) =>
-    paint(
-      new THREE.CylinderGeometry(0.035, 0.06, 0.75, 6)
-        .translate(0, 0.37, 0)
-        .rotateZ(lean)
-        .rotateY(turn)
-        .translate(0, 1.0, 0),
-      TRUNK_COLOR,
-    ),
-  );
-  const blobs: Array<[number, number, number, number]> = [
-    [0, 1.85, 0, 0.74],
-    [0.55, 1.55, 0.14, 0.5],
-    [-0.5, 1.6, -0.24, 0.54],
-    [0.08, 1.5, 0.56, 0.46],
-    [-0.1, 1.55, -0.55, 0.44],
-    [-0.14, 2.32, -0.06, 0.5],
-    [0.34, 2.18, 0.26, 0.4],
-    [-0.42, 2.05, 0.3, 0.38],
-  ];
-  const canopy = blobs.map(([x, y, z, radius]) => {
-    const blob = new THREE.IcosahedronGeometry(radius, 3);
-    const position = blob.attributes.position;
-    for (let k = 0; k < position.count; k += 1) {
-      const px = position.getX(k);
-      const py = position.getY(k);
-      const pz = position.getZ(k);
-      // Chaque sommet est poussé le long de son rayon : grosses bosses + petit bruit.
-      const bump =
-        1 + 0.2 * lump(px + x, py + y, pz + z) + 0.07 * (vertexHash(px * 9 + x, py * 9 + y, pz * 9 + z) - 0.5);
-      position.setXYZ(k, px * bump + x, py * bump * 0.84 + y, pz * bump + z);
-    }
-    // Plus sombre dessous et au cœur (fausse occlusion), plus clair au sommet.
-    return paint(blob, BROADLEAF_COLOR, (h) => 0.5 + 0.5 * THREE.MathUtils.smoothstep(h, 1.1, 2.5));
-  });
-  return finish([trunk, ...branches, ...canopy]);
-}
-
-/** Conifère : tronc + jupes de branches tombantes, au bord dentelé, qui se recouvrent. */
-function coniferGeometry(): THREE.BufferGeometry {
-  const { radius, top, height } = TREE_TRUNKS.conifer;
-  const trunk = paint(new THREE.CylinderGeometry(top, radius, height, 6).translate(0, height / 2, 0), TRUNK_COLOR);
-  const TIERS = 7;
-  const foliage = Array.from({ length: TIERS }, (_, tier) => {
-    const t = tier / (TIERS - 1);
-    const radius = 0.68 - 0.5 * t;
-    const height = 0.72 - 0.22 * t;
-    const y = 0.85 + tier * 0.34;
-    const cone = new THREE.ConeGeometry(radius, height, 11, 3, true);
-    const position = cone.attributes.position;
-    for (let k = 0; k < position.count; k += 1) {
-      const px = position.getX(k);
-      const py = position.getY(k);
-      const pz = position.getZ(k);
-      // Vers le bas de la jupe : bord dentelé (une pointe par branche) qui retombe.
-      const skirt = 1 - (py + height / 2) / height;
-      const angle = Math.atan2(pz, px);
-      const tooth = 1 + skirt * 0.22 * Math.sin(angle * 5.5 + tier * 1.9);
-      position.setXYZ(k, px * tooth, py - skirt * skirt * 0.1 * (1 + Math.sin(angle * 5.5 + tier * 1.9)), pz * tooth);
-    }
-    cone.translate(0, y, 0);
-    return paint(cone, CONIFER_COLOR, (h) => 0.5 + 0.5 * THREE.MathUtils.smoothstep(h, y - height / 2, y + height / 2));
-  });
-  return finish([trunk, ...foliage]);
+  /** Demi-côté couvert par la carte d'ombre : plus loin, un arbre n'en porte pas. */
+  shadowHalf: number;
 }
 
 const FOLIAGE_ALBEDO = `
@@ -149,84 +37,184 @@ const FOLIAGE_ALBEDO = `
   }
 `;
 
-const _matrix = new THREE.Matrix4();
+/** Déplacement de la caméra (unités) au bout duquel on refait la répartition des niveaux. */
+const LOD_STEP = 1.5;
+const [NEAR_SQUARED, MIDDLE_SQUARED] = TREE_LOD_DISTANCES.map((distance) => distance ** 2);
+/** Instance réduite à rien : place d'un arbre dessiné à un autre niveau. */
+const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
+
 const _position = new THREE.Vector3();
 const _quaternion = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
-const _color = new THREE.Color();
+
+/** Matrice et teinte de chaque arbre d'une essence, prêtes à copier dans le mesh de son niveau. */
+function placements(trees: TreeInstance[]) {
+  return trees.map((tree) => {
+    _position.set(tree.x, tree.y - 0.03, tree.z);
+    _quaternion.setFromAxisAngle(_up, tree.rotation);
+    // Les conifères sont plus élancés ; chaque arbre a ses proportions.
+    const { girth, height } = treeScale(tree);
+    _scale.set(girth, height, girth);
+    return {
+      tree,
+      /** Niveau de détail où il est dessiné. */
+      level: 2,
+      matrix: new THREE.Matrix4().compose(_position, _quaternion, _scale),
+      // Teinte : du vert sombre au vert doré, autour de la couleur de l'essence.
+      color: new THREE.Color(0.8 + tree.tint * 0.42, 0.86 + ((tree.tint * 7) % 1) * 0.26, 0.74 + tree.tint * 0.3),
+    };
+  });
+}
 
 interface TreeGroupProps {
   kind: TreeKind;
   trees: TreeInstance[];
-  geometry: THREE.BufferGeometry;
+  shapes: TreeShapes;
   material: THREE.Material;
+  /** À part : partagé avec un mesh sans teinte par instance, `material` changeait de programme à chaque image. */
+  shadowMaterial: THREE.Material;
+  shadowHalf: number;
 }
 
-function TreeGroup({ kind, trees, geometry, material }: TreeGroupProps) {
-  const ref = useRef<THREE.InstancedMesh>(null);
+function TreeGroup({ kind, trees, shapes, material, shadowMaterial, shadowHalf }: TreeGroupProps) {
+  const levels = useRef<Array<THREE.InstancedMesh | null>>([]);
+  const shadow = useRef<THREE.InstancedMesh>(null);
+  /** Caméra de la dernière répartition ; null : à refaire. */
+  const sortedFrom = useRef<THREE.Vector3 | null>(null);
   const invalidate = useThree((state) => state.invalidate);
-  const instances = useMemo(() => trees.filter((tree) => tree.kind === kind), [trees, kind]);
+  const placed = useMemo(() => placements(trees.filter((tree) => tree.kind === kind)), [trees, kind]);
 
   useLayoutEffect(() => {
-    const mesh = ref.current;
+    sortedFrom.current = null;
+    const mesh = shadow.current;
     if (!mesh) return;
-    instances.forEach((tree, index) => {
-      _position.set(tree.x, tree.y - 0.03, tree.z);
-      _quaternion.setFromAxisAngle(_up, tree.rotation);
-      // Les conifères sont plus élancés ; chaque arbre a ses proportions.
-      const { girth, height } = treeScale(tree);
-      _scale.set(girth, height, girth);
-      mesh.setMatrixAt(index, _matrix.compose(_position, _quaternion, _scale));
-      // Teinte : du vert sombre au vert doré, autour de la couleur de l'essence.
-      _color.setRGB(0.8 + tree.tint * 0.42, 0.86 + ((tree.tint * 7) % 1) * 0.26, 0.74 + tree.tint * 0.3);
-      mesh.setColorAt(index, _color);
-    });
+    // Soleil bas : un arbre hors de la carte peut encore y jeter son ombre.
+    const casters = placed.filter(({ tree }) => Math.hypot(tree.x, tree.z) < shadowHalf * 1.5);
+    casters.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
     mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
+    mesh.count = casters.length;
+    // Porte l'ombre sans jamais se montrer : aucune instance dans l'image elle-même.
+    mesh.onBeforeRender = () => (mesh.count = 0);
+    mesh.onAfterRender = () => (mesh.count = casters.length);
     invalidate();
-  }, [instances, kind, invalidate]);
+  }, [placed, shadowHalf, invalidate]);
 
-  if (instances.length === 0) return null;
+  useFrame(({ camera }) => {
+    const first = sortedFrom.current === null;
+    if (sortedFrom.current && sortedFrom.current.distanceTo(camera.position) < LOD_STEP) return;
+    sortedFrom.current = (sortedFrom.current ?? new THREE.Vector3()).copy(camera.position);
+    const [near, middle, far] = levels.current;
+    if (!near || !middle || !far) return;
+
+    // Le lointain garde une place fixe par arbre : on n'y réécrit que ceux qui
+    // en sortent ou y rentrent.
+    const { x, y, z } = camera.position;
+    let closeChanged = first;
+    placed.forEach((item, i) => {
+      const { tree } = item;
+      const squared = (tree.x - x) ** 2 + (tree.y - y) ** 2 + (tree.z - z) ** 2;
+      const level = squared < NEAR_SQUARED ? 0 : squared < MIDDLE_SQUARED ? 1 : 2;
+      if (first) far.setColorAt(i, item.color);
+      else if (level === item.level) return;
+      if (first || level === 2 || item.level === 2) {
+        far.setMatrixAt(i, level === 2 ? item.matrix : NOWHERE);
+        if (!first) far.instanceMatrix.addUpdateRange(i * 16, 16);
+        far.instanceMatrix.needsUpdate = true;
+      }
+      item.level = level;
+      closeChanged = true;
+    });
+    if (!closeChanged) return;
+    if (first && far.instanceColor) far.instanceColor.needsUpdate = true;
+    [near, middle].forEach((mesh, level) => {
+      let count = 0;
+      for (const item of placed) {
+        if (item.level !== level) continue;
+        mesh.setMatrixAt(count, item.matrix);
+        mesh.setColorAt(count, item.color);
+        count += 1;
+      }
+      mesh.count = count;
+      mesh.visible = count > 0;
+      if (count === 0 || !mesh.instanceColor) return;
+      mesh.instanceMatrix.addUpdateRange(0, count * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.addUpdateRange(0, count * 3);
+      mesh.instanceColor.needsUpdate = true;
+    });
+  });
+
+  if (placed.length === 0) return null;
   // `key` : un InstancedMesh ne peut pas changer de capacité, il est recréé.
+  // Sans culling : les arbres entourent la caméra, et leur sphère changerait à chaque répartition.
   return (
-    <instancedMesh
-      key={instances.length}
-      ref={ref}
-      args={[geometry, material, instances.length]}
-      castShadow
-      receiveShadow
-    />
+    <group key={placed.length}>
+      {shapes.levels.map((geometry, level) => (
+        <instancedMesh
+          key={geometry.uuid}
+          ref={(mesh) => {
+            levels.current[level] = mesh;
+          }}
+          args={[geometry, material, placed.length]}
+          frustumCulled={false}
+          receiveShadow
+        />
+      ))}
+      <instancedMesh
+        ref={shadow}
+        args={[shapes.shadow, shadowMaterial, placed.length]}
+        frustumCulled={false}
+        castShadow
+      />
+    </group>
   );
 }
 
-export function Trees({ gridSize, flatRadius, reach, relief }: TreesProps) {
+export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf }: TreesProps) {
   const trees = useMemo(() => scatterTrees(gridSize, flatRadius, reach, relief), [gridSize, flatRadius, reach, relief]);
 
   const [assets] = useState(() => {
     const material = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.92,
-      // Les jupes des conifères sont des cônes ouverts : leur dessous doit se voir.
+      // Feuilles et jupes ouvertes se voient des deux côtés…
       side: THREE.DoubleSide,
     });
-    material.onBeforeCompile = (shader) => injectWorldDetail(shader, { albedo: FOLIAGE_ALBEDO });
-    return { material, broadleaf: broadleafGeometry(), conifer: coniferGeometry() };
+    material.onBeforeCompile = (shader) => {
+      injectWorldDetail(shader, { albedo: FOLIAGE_ALBEDO });
+      // … avec la même normale (celle du houppier) : three la retourne au dos.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        '#include <normal_fragment_begin>\n  normal = normalize(vNormal);',
+      );
+    };
+    const shadowMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    return { material, shadowMaterial, broadleaf: treeShapes('broadleaf'), conifer: treeShapes('conifer') };
   });
   useEffect(
     () => () => {
       assets.material.dispose();
-      assets.broadleaf.dispose();
-      assets.conifer.dispose();
+      assets.shadowMaterial.dispose();
+      for (const { levels, shadow } of [assets.broadleaf, assets.conifer])
+        for (const geometry of [...levels, shadow]) geometry.dispose();
     },
     [assets],
   );
 
   return (
     <>
-      <TreeGroup kind="broadleaf" trees={trees} geometry={assets.broadleaf} material={assets.material} />
-      <TreeGroup kind="conifer" trees={trees} geometry={assets.conifer} material={assets.material} />
+      {(['broadleaf', 'conifer'] as const).map((kind) => (
+        <TreeGroup
+          key={kind}
+          kind={kind}
+          trees={trees}
+          shapes={assets[kind]}
+          material={assets.material}
+          shadowMaterial={assets.shadowMaterial}
+          shadowHalf={shadowHalf}
+        />
+      ))}
     </>
   );
 }

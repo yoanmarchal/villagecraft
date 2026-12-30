@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { treeShapes } from './treeGeometry';
+
+const triangles = (geometry: { index: { count: number } | null }) => geometry.index!.count / 3;
+
+describe.each(['broadleaf', 'conifer'] as const)('treeShapes(%s)', (kind) => {
+  const { levels, shadow } = treeShapes(kind);
+
+  it('tient son budget de triangles à chaque niveau', () => {
+    // Un millier d'arbres se partagent le niveau 2, une centaine le 1, une dizaine le 0.
+    expect(triangles(levels[0])).toBeLessThan(10000);
+    expect(triangles(levels[1])).toBeLessThan(750);
+    expect(triangles(levels[2])).toBeLessThan(130);
+    expect(triangles(shadow)).toBeLessThan(750);
+  });
+
+  it('garde la même stature d’un niveau à l’autre', () => {
+    const boxes = levels.map((level) => (level.computeBoundingBox(), level.boundingBox!));
+    for (const box of boxes) {
+      expect(box.min.y).toBeCloseTo(0, 1);
+      expect(Math.abs(box.max.y - boxes[0].max.y)).toBeLessThan(0.4);
+      expect(Math.abs(box.max.x - boxes[0].max.x)).toBeLessThan(0.4);
+    }
+  });
+
+  it('ne contient aucun sommet invalide', () => {
+    for (const { attributes } of [...levels, shadow])
+      for (const name of ['position', 'normal', 'color'])
+        expect([...attributes[name].array].every(Number.isFinite)).toBe(true);
+  });
+});
