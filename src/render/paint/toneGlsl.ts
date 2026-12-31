@@ -30,6 +30,8 @@ const DECLARATIONS = `
   vec4 vcDab;
   // 1 : les ombres portées ont un bord déchiré ; 0 dans les pièces (surfaceDetail.ts).
   float vcRagged;
+  // Clarté du second ton au soleil (surface qui s'en détourne).
+  float vcMidTone;
 
   // Projection oblique : aucune face droite n'y dégénère, et pas de couture entre faces.
   vec2 vcDabUv(vec3 p) {
@@ -39,6 +41,7 @@ const DECLARATIONS = `
 
 const START = `
   vcRagged = 1.0;
+  vcMidTone = 0.76;
   vcDab = vec4(texture2D(uDabs, vcDabUv(vDetailPos) * 0.55).rg, texture2D(uDabs, vcDabUv(vDetailPos) * 0.13 + 0.37).rg) * 2.0 - 1.0;
 `;
 
@@ -71,7 +74,7 @@ const TONES = `
     // À l'ombre, une lumière d'appoint venue de la gauche de l'image garde leur volume aux façades.
     float paintFill = dot(nonPerturbedNormal, vec3(-0.68, 0.49, 0.54));
     float paintOpen = smoothstep(0.24, 0.32, paintFill + paintEdge);
-    vec3 paintSunny = uPaintSun * mix(0.76, 1.0, paintLight);
+    vec3 paintSunny = uPaintSun * mix(vcMidTone, 1.0, paintLight);
     vec3 paintShady = uPaintShade * mix(vec3(0.74, 0.76, 0.84), vec3(1.0), paintOpen);
     reflectedLight.directDiffuse = diffuseColor.rgb * mix(paintShady, paintSunny, paintLit);
     reflectedLight.indirectDiffuse = vec3(0.0);

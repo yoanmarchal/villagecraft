@@ -11,6 +11,7 @@ import { createValueNoise } from '../utils/noise';
 import { groundHeight, hash2 } from './landscape';
 import type { Relief } from './relief';
 import { meters } from '../config/scale';
+import { MEADOW_ALBEDO } from './paint/meadowGlsl';
 
 /** Cases d'herbe couvertes par la carte autour de la grille. */
 export const WEAR_MARGIN = 6;
@@ -134,6 +135,9 @@ export const WEAR_GLSL = `
 
 /** Albédo de l'herbe : terrain et touffes, pour que l'une se fonde dans l'autre. */
 export const GRASS_ALBEDO = `
+  #ifdef VC_PAINTED
+  ${MEADOW_ALBEDO}
+  #else
   {
     float grassNear = 1.0 - smoothstep(4.0, 22.0, length(vViewPosition));
     float flowerNear = 1.0 - smoothstep(3.0, 11.0, length(vViewPosition));
@@ -165,4 +169,5 @@ export const GRASS_ALBEDO = `
 
     vcDetailHeight = grassMottle * 0.05 + grassBlade * 0.004;
   }
+  #endif
 `;

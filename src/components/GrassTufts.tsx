@@ -117,6 +117,10 @@ export function GrassTufts({
             vec3 tuftRoot = instanceMatrix[3].xyz;
             float tuftWear = vcWear(tuftRoot.xz);
             float tuftFar = smoothstep(${TUFT_FADE[0].toFixed(1)}, ${TUFT_FADE[1].toFixed(1)}, distance(cameraPosition, tuftRoot));
+            #ifdef VC_PAINTED
+              // Touches un peu plus larges qu'un vrai brin : fines, elles ne seraient que du grain.
+              transformed *= vec3(1.35, 1.2, 1.35);
+            #endif
             transformed *= (1.0 - smoothstep(0.35, 0.75, tuftWear)) * (1.0 - tuftFar);
           }`,
       );
