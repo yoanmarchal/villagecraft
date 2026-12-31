@@ -118,6 +118,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - **Fichiers** : `src/components/InkPass.tsx` (nouveau), `VoxelScene.tsx`, `buildVillage.ts` et `growMaterial.ts` (format de sommet, `partDigest`).
 - **Risques** : une texture de profondeur ajoutée après coup casse l'image sur Mac (clé de l'`EffectComposer` à conserver) ; un octet de plus par sommet.
 
+**Fait** ([Ink.tsx](../src/components/Ink.tsx)) : un effet de plus dans la passe existante, sans attribut de sommet ni seconde passe de géométrie, donc rien de plus au clic. Les silhouettes viennent de la dérivée seconde de la profondeur (nulle sur un plan vu en biais), les arêtes d'un numéro écrit dans l'alpha : famille de matière et orientation de la face, plutôt qu'un numéro par maison. L'étalonnage remet l'alpha à 1. Les arêtes s'effacent dès 6 cases : au-delà, les joints des pierres pointillent et scintillent. L'encre est coupée au dernier cran de qualité. Coût en 1080p sur RTX 4090 : dans le bruit de mesure.
+
 ### 7. Finition
 
 - Papier à la place du grain, après le tone mapping, fixe à l'écran.

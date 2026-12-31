@@ -36,6 +36,8 @@ const DECLARATIONS = `
   float vcEdgeAmount;
   float vcSunBend;
   vec3 vcShadeHue;
+  // Numéro lu par l'encre (Ink.tsx) dans l'alpha : 0,15 sol, 0,3 feuillage, 0,45 – 0,9 bâti selon la face.
+  float vcInkId;
 
   // Projection oblique : aucune face droite n'y dégénère, et pas de couture entre faces.
   vec2 vcDabUv(vec3 p) {
@@ -49,6 +51,7 @@ const START = `
   vcEdgeAmount = 1.0;
   vcSunBend = 0.0;
   vcShadeHue = vec3(1.0);
+  vcInkId = 0.15;
   vcDab = vec4(texture2D(uDabs, vcDabUv(vDetailPos) * 0.55).rg, texture2D(uDabs, vcDabUv(vDetailPos) * 0.13 + 0.37).rg) * 2.0 - 1.0;
 `;
 
@@ -106,6 +109,7 @@ const AIR = `
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, air);
   }
   #endif
+  gl_FragColor.a = vcInkId;
 `;
 
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(

@@ -21,6 +21,7 @@ import { createBoxWorld } from '../walk/walkWorld';
 import { treeTrunkBoxes } from '../walk/treeColliders';
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { ColorGrade } from './ColorGrade';
+import { Ink } from './Ink';
 import { ToneMappingMode } from 'postprocessing';
 import { useControlStore, type ControlState } from '../store/controlStore';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
@@ -249,6 +250,7 @@ export function VoxelScene({
     [ambientColor, skyTopColor, groundColor, directionalColor],
   );
   const painted = renderStyle === 'painted';
+  const inked = painted && quality.ink;
   useLayoutEffect(() => {
     const { sun, shade } = paintLight({
       ambientIntensity,
@@ -534,7 +536,7 @@ export function VoxelScene({
           le renderbuffer MSAA reste en DEPTH24 alors que la texture est en
           DEPTH32F, et la résolution MSAA (blitFramebuffer) échoue à chaque
           frame sur les pilotes stricts (Metal/macOS) : GL_INVALID_OPERATION. */}
-      <EffectComposer key={showAo ? 'ao' : 'plain'}>
+      <EffectComposer key={`${showAo ? 'ao' : 'plain'}${inked ? '-ink' : ''}`}>
         {/* Occlusion ambiante en premier : elle doit assombrir la scène avant
             que bloom/vignette ne s'appliquent. */}
         {showAo && AmbientOcclusion ? (
@@ -542,6 +544,8 @@ export function VoxelScene({
         ) : (
           <></>
         )}
+        {/* Avant le bloom : une fenêtre allumée déborde sur le trait, pas l'inverse. */}
+        {inked ? <Ink /> : <></>}
         {bloomEnabled ? (
           <Bloom
             mipmapBlur

@@ -19,6 +19,7 @@ export const PAINTED_FOLIAGE_ALBEDO = `
     diffuseColor.rgb *= mix(vec3(1.15), leafHue, leaf) * (1.0 + 0.07 * vcDab.x);
 
     vcEdgeAmount = 0.35;
+    vcInkId = 0.3;
     vcSunBend = 0.4;
     vcShadeHue = mix(vec3(1.0), vec3(0.88, 1.12, 1.08), leaf);
     vcDetailHeight = 0.0;

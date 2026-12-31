@@ -35,7 +35,7 @@ const FRAGMENT_SHADER = `
       * smoothstep(0.0, 0.12, (color.r - color.g) / max(color.r, 0.001));
     float blue = smoothstep(0.3, 0.6, (color.b - max(color.r, color.g)) / max(color.b, 0.001));
     color = mix(color, luminance * vec3(0.72, 0.98, 1.6), uNight * (1.0 - warm) * (1.0 - blue) * 0.65);
-    outputColor = vec4(clamp(color, 0.0, 1.0), inputColor.a);
+    outputColor = vec4(clamp(color, 0.0, 1.0), 1.0); // l'alpha a pu porter les numéros de l'encre (Ink.tsx)
   }
 `;
 

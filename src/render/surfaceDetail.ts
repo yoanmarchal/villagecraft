@@ -103,7 +103,9 @@ export const DETAIL_ALBEDO_APPLY = `
       * mix(vec3(1.0), vec3(1.1, 1.02, 0.88), smoothstep(0.2, 0.3, vcDab.w - vcDab.y * 0.12))
       * (1.0 + 0.04 * vcDab.y);
     // Arête haute (chanfrein) qui prend la lumière, dessous qui se noie dans l'ombre.
-    float washUp = normalize(vInteriorNormal).y;
+    vec3 washNormal = normalize(vInteriorNormal);
+    float washUp = washNormal.y;
+    vcInkId = 0.675 + 0.225 * dot(washNormal, vec3(0.78, 0.5, 0.376));
     detailWash *= mix(vec3(1.0), vec3(1.16, 1.12, 1.02), smoothstep(0.2, 0.3, washUp) * (1.0 - smoothstep(0.5, 0.6, washUp)));
     detailWash *= mix(vec3(1.0), vec3(0.78, 0.78, 0.84), smoothstep(0.2, 0.4, -washUp));
     diffuseColor.rgb *= mix(vec3(1.0), detailWash, washAmount);
