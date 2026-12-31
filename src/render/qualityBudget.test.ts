@@ -40,3 +40,20 @@ describe('createQualityGovernor', () => {
     expect(run(0, () => (i++ % 5 === 0 ? 400 : 16.7))).toBe(0);
   });
 });
+
+describe('QUALITY_LEVELS', () => {
+  it("n'ajoute jamais un effet en descendant d'un cran", () => {
+    for (let i = 1; i < QUALITY_LEVELS.length; i += 1) {
+      const above = QUALITY_LEVELS[i - 1];
+      const below = QUALITY_LEVELS[i];
+      expect(below.dpr).toBeLessThan(above.dpr);
+      for (const effect of ['ambientOcclusion', 'tufts', 'ink', 'brush'] as const) {
+        expect(Number(below[effect])).toBeLessThanOrEqual(Number(above[effect]));
+      }
+    }
+  });
+
+  it('réserve le filtre pinceau au premier cran : un téléphone part du deuxième', () => {
+    expect(QUALITY_LEVELS.map((level) => level.brush)).toEqual([true, false, false, false]);
+  });
+});

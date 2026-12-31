@@ -1,6 +1,6 @@
 # Plan : rendu peint inspiré de Shadeland
 
-Statut : **en cours, étape par étape** (chaque étape dit ce qui est fait) (bouton « Painted » de la barre d'outils). Choix faits : le style peint est une option à côté du réaliste jusqu'à l'étape 9, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
+Statut : **étapes 0 à 9 faites** (bouton « Painted » de la barre d'outils) ; reste à mesurer sur un vrai téléphone et à choisir le style par défaut. Choix faits : le style peint est une option à côté du réaliste, qui reste le style par défaut, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
 
 ## Ce que l'analyse a montré
 
@@ -142,6 +142,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - Niveaux de `qualityBudget.ts` complétés (tableau ci-dessous), temps de compilation des shaders mesuré à froid.
 - Style par défaut choisi ensemble ; bouton de style visible si les deux restent, sinon retrait de l'ancien.
 - `rendering.md`, `exterior.md`, `AGENTS.md`, crédit et licence MIT de Shadeland si du code est repris.
+
+**Fait** : crans de `qualityBudget.ts` complétés et testés (pinceau au premier cran seulement, encre coupée au dernier ; un téléphone part du deuxième, donc sans pinceau). L'encre n'a qu'une version, déjà à quatre voisins. Démarrage avec un profil de navigateur neuf (RTX 4090, Direct3D) : 0,8 à 0,9 s dans les deux styles, première bascule en 0,15 s. Aucun code de Shadeland n'est repris, seulement des idées : crédit dans le readme, pas de licence à joindre. Le réaliste reste le style par défaut tant que l'utilisateur n'a pas choisi.
 
 ## Budget visé
 

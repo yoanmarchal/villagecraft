@@ -21,6 +21,7 @@ VillageCraft — a Vite + React + TypeScript app that procedurally generates a 3
 - **Flat path**: on flat ground `CellContext.groundAt` is null and builders must do exactly what they did before (most tests cover that path); never bake the building level into `toWorldPosition`.
 - **Interiors are meant to be seen**: never hide or cull them. Parts lit by the room lamp are marked explicitly (`'room'` / `'shell'`, `asInterior()`), never guessed from position.
 - **Shaders**: keep code that uses screen derivatives branch-free and NaN-free (one NaN pixel blacks out the frame through bloom); shader variants need distinct `customProgramCacheKey`s.
+- **Two styles**: painted code lives behind `VC_PAINTED` / `renderStyle`; with it off, the realistic picture must stay pixel-identical. Effects between the scene and `ColorGrade` keep the alpha channel: it carries the ink ids.
 - **On-demand rendering**: the canvas uses `frameloop="demand"` — anything animated must keep calling `invalidate()`.
 - **Persisted defaults**: a new default never reaches existing users by itself — bump the store `version` and extend `migrateControlState()` in [src/store/controlStore.ts](src/store/controlStore.ts) (tested).
 - **Tests**: geometry tests intercept the real builders during `buildVillage` with `vi.mock` (see `furnitureParts.test.ts`).
@@ -54,5 +55,5 @@ Read the file for the area you touch first: each one records how it works, and t
 - [docs/terrain.md](docs/terrain.md) — sloping terrain, terrain shape, building levels, plinth.
 - [docs/village-rules.md](docs/village-rules.md) — grid, `BlockType`s, towers, ramparts, roof ridges, arches, paving, windows, generation, grid size.
 - [docs/app.md](docs/app.md) — grid controller and undo, share links, persistence, scene interaction and raycasting, loading screen, toolbar, control panel, the `window.villagecraft` API and the MCP server ([tools/mcp/](tools/mcp/README.md)).
-- [docs/painted-style-plan.md](docs/painted-style-plan.md) — painted style inspired by Shadeland: analysis, steps, decisions (steps 0 and 1 done).
+- [docs/painted-style-plan.md](docs/painted-style-plan.md) — painted style inspired by Shadeland: analysis, steps, decisions (all steps done; realistic stays the default).
 - [docs/walk.md](docs/walk.md) — first-person walk mode: walker physics (`src/walk/`), collision volumes built from each `CellContext` in the worker (`cellColliders`), doors that open on approach, pointer-lock controls, next steps.
