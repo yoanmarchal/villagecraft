@@ -20,6 +20,7 @@
  */
 
 import * as THREE from 'three';
+import { mixColors } from '../../colorPalettes';
 import type { GridCell } from '../../types';
 import type { CellFace, CellLookup, CornerRadii } from '../../utils/cellUtils';
 import { getCell, getFaceCorners } from '../../utils/cellUtils';
@@ -57,6 +58,16 @@ const JOINT = MASONRY_JOINT;
 /** Saillie des pierres sur le nu du mur : chacune la sienne, entre ces deux bornes. */
 const DEPTH_MIN = 0.014;
 const DEPTH_MAX = 0.024;
+/**
+ * Pied des murs, au ras du sol : pierres toutes parmi les plus saillantes
+ * (soubassement, sans dépasser `DEPTH_MAX` : cadres et chaînages restent
+ * devant), salies par la terre et l'humidité. Seulement l'assise du sol et
+ * celles d'en dessous (terrain en pente) ; ses pierres hautes montent d'une
+ * assise de plus, le bord du soubassement ne file donc pas droit.
+ */
+const BASE_DEPTH_MIN = 0.021;
+const DAMP_COLOR = '#565443';
+const DAMP = 0.3;
 /** Encastrement dans le mur (couvre la flèche de l'arc sous une pierre droite posée sur un coin arrondi). */
 const EMBED = 0.012;
 /** En deçà, un éclat de pierre (reste d'une découpe) n'est pas posé. */
@@ -191,6 +202,17 @@ function stonePalette(base: string): string[] {
   return palette;
 }
 
+/** Les mêmes teintes, salies (pied des murs) ; en cache comme la palette dont elles viennent. */
+const dampCache = new WeakMap<string[], string[]>();
+function dampOf(palette: string[]): string[] {
+  let damp = dampCache.get(palette);
+  if (!damp) {
+    damp = palette.map((tone) => mixColors(tone, DAMP_COLOR, DAMP));
+    dampCache.set(palette, damp);
+  }
+  return damp;
+}
+
 const FACE_NORMAL: Record<CellFace, [number, number]> = { front: [0, 1], back: [0, -1], left: [-1, 0], right: [1, 0] };
 
 /**
@@ -248,6 +270,7 @@ export function masonryParts(
 ): Part[] {
   const parts: Part[] = [];
   const palette = stonePalette(color);
+  const dampPalette = dampOf(palette);
   const mat = { roughness };
 
   for (const { face, holes = [], floorAt, yRange, extent, overhang = [0, 0] } of faces) {
@@ -360,8 +383,12 @@ export function masonryParts(
 
         // Saillie et teinte : celles de la pierre entière, donc identiques
         // pour ses morceaux — y compris ceux que dessine la cellule voisine.
-        const depth = DEPTH_MIN + (DEPTH_MAX - DEPTH_MIN) * hash3(column, row, axis + 9);
-        const stoneColor = palette[Math.floor(seed * PALETTE_SIZE) % PALETTE_SIZE];
+        const atBase = row <= 0;
+        const depthMin = atBase ? BASE_DEPTH_MIN : DEPTH_MIN;
+        const depth = depthMin + (DEPTH_MAX - depthMin) * hash3(column, row, axis + 9);
+        const tone = Math.floor(seed * PALETTE_SIZE) % PALETTE_SIZE;
+        // Les salissures remontent par endroits sur l'assise suivante.
+        const stoneColor = atBase || (row === 1 && tone % 3 === 0) ? dampPalette[tone] : palette[tone];
 
         // Jeu propre à la pierre entière (ses morceaux, voisins compris, restent alignés).
         const slackTop = BED_SLACK * hash3(column, row, axis + 23);

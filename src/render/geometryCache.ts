@@ -14,7 +14,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three-stdlib';
-import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type { CellFace, CornerRadii, HollowShape } from '../utils/cellUtils';
 import { FACE_ROTATION_Y, getRoundedRectContourPoints } from '../utils/cellUtils';
@@ -74,6 +74,19 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 export function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   return getGeo(`box|${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
+}
+
+/** Boîte d'un assemblage : centre (x, y, z), puis cotes (largeur, hauteur, profondeur). */
+export type BoxSpec = readonly [x: number, y: number, z: number, w: number, h: number, d: number];
+
+/**
+ * Plusieurs boîtes en une seule géométrie (menuiserie d'une fenêtre, volet) :
+ * un part au lieu d'une dizaine, dans la construction comme dans la fusion.
+ */
+export function boxesGeo(boxes: readonly BoxSpec[]): THREE.BufferGeometry {
+  return getGeo(`boxes|${boxes.map((box) => box.map((v) => +v.toFixed(4)).join()).join(';')}`, () =>
+    mergeGeometries(boxes.map(([x, y, z, w, h, d]) => new THREE.BoxGeometry(w, h, d).translate(x, y, z))),
+  );
 }
 
 /**

@@ -31,6 +31,23 @@ const SPIRE_TINTS: readonly Tint[] = [
   [0.82, 0.84, 0.86],
 ];
 
+/**
+ * Volets peints ou de bois grisé ; `null` : maison sans volets. Teintes presque
+ * neutres : l'étalonnage tire un brun franc vers le rouge vif.
+ */
+const SHUTTER_COLORS: ReadonlyArray<string | null> = [
+  '#59685a',
+  null,
+  '#716a5e',
+  '#55636f',
+  '#685c53',
+  null,
+  '#7a7263',
+];
+
+/** Réglages d'un bâtiment : ceux du panneau, teintés, et la couleur de ses volets. */
+export type HouseSettings = RenderSettings & { shutterColor?: string | null };
+
 const districtHash = (x: number, z: number) => {
   let h = Math.imul(x + 1, 374761393) ^ Math.imul(z + 1, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -54,7 +71,7 @@ const DISTRICT_SHIFT = 2;
  * repeint que si elle gagne un quartier — repeindre refusionne tout le
  * bâtiment (jusqu'à +60 ms par clic en 20 × 20 quand chaque case comptait).
  */
-export function houseSettings(settings: RenderSettings, columns: Iterable<{ x: number; z: number }>): RenderSettings {
+export function houseSettings(settings: RenderSettings, columns: Iterable<{ x: number; z: number }>): HouseSettings {
   let best = -1;
   let seed = 0;
   for (const { x, z } of columns) {
@@ -70,5 +87,6 @@ export function houseSettings(settings: RenderSettings, columns: Iterable<{ x: n
     wallBaseColor: tinted(settings.wallBaseColor, WALL_TINTS[seed % WALL_TINTS.length]),
     roofBaseColor: tinted(settings.roofBaseColor, ROOF_TINTS[seed % ROOF_TINTS.length]),
     spireColor: tinted(settings.spireColor, SPIRE_TINTS[seed % SPIRE_TINTS.length]),
+    shutterColor: SHUTTER_COLORS[seed % SHUTTER_COLORS.length],
   };
 }

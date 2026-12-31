@@ -43,7 +43,10 @@ describe('houseSettings', () => {
       expect(new Set(houses.map((house) => house[key])).size).toBeGreaterThan(2);
       for (const house of houses) expect(house[key]).toMatch(/^#[0-9a-f]{6}$/);
     }
-    const { wallBaseColor: _w, roofBaseColor: _r, spireColor: _s, ...rest } = houses[0];
+    const shutters = houses.map((house) => house.shutterColor);
+    expect(shutters).toContain(null);
+    expect(new Set(shutters).size).toBeGreaterThan(3);
+    const { wallBaseColor: _w, roofBaseColor: _r, spireColor: _s, shutterColor: _v, ...rest } = houses[0];
     expect(settings).toMatchObject(rest);
   });
 });
