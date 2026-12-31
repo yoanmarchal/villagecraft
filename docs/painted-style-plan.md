@@ -74,6 +74,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - Bois, volets et pavés sur le même principe.
 - **Fichiers** : `surfaceDetail.ts`, `houseTints.ts`, couleurs des builders.
 
+**Fait** (bloc `VC_PAINTED` de `surfaceDetail.ts`) : lavis froid et lavis chaud qui courent d'une pierre ou d'une tuile à l'autre, arête haute claire, dessous sombre, pied humide à bord net. Même règle pour pierre, tuile, bois et pavé. Écart : tout est dans le shader ; changer les couleurs des builders aurait changé aussi le style réaliste et refusionné le village à chaque bascule.
+
 ### 3. Prairie, herbe et fleurs
 
 - Quatre verts ensoleillés et une ombre bleu-vert, choisis selon la pente moyenne sur une grande zone, posés en coups de pinceau dans le sens de la pente.

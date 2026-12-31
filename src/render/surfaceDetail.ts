@@ -96,7 +96,17 @@ export const DETAIL_ALBEDO_APPLY = `
     vcDetailGrain = 0.0;
     // Déplacée de plus que l'épaisseur d'un mur, l'ombre laisserait le soleil entrer dans les coins.
     vcRagged = 1.0 - step(0.5, vInteriorMode);
-    diffuseColor.rgb *= 1.0 + 0.05 * vcDab.z + 0.03 * vcDab.y;
+    // Lavis transparents qui courent d'une pierre ou d'une tuile à l'autre : un
+    // froid, un chaud, un léger voile. Atténués sur l'aménagement des pièces.
+    float washAmount = vInteriorMode < 1.5 ? 1.0 : 0.35;
+    vec3 detailWash = mix(vec3(1.0), vec3(0.84, 0.88, 0.93), smoothstep(0.16, 0.26, vcDab.z + vcDab.x * 0.12))
+      * mix(vec3(1.0), vec3(1.1, 1.02, 0.88), smoothstep(0.2, 0.3, vcDab.w - vcDab.y * 0.12))
+      * (1.0 + 0.04 * vcDab.y);
+    // Arête haute (chanfrein) qui prend la lumière, dessous qui se noie dans l'ombre.
+    float washUp = normalize(vInteriorNormal).y;
+    detailWash *= mix(vec3(1.0), vec3(1.16, 1.12, 1.02), smoothstep(0.2, 0.3, washUp) * (1.0 - smoothstep(0.5, 0.6, washUp)));
+    detailWash *= mix(vec3(1.0), vec3(0.78, 0.78, 0.84), smoothstep(0.2, 0.4, -washUp));
+    diffuseColor.rgb *= mix(vec3(1.0), detailWash, washAmount);
     #else
     // Le grain fin scintille de loin (fréquence > pixel) : il s'efface avec la distance.
     float detailNear = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));
@@ -145,7 +155,12 @@ export const DETAIL_ALBEDO_APPLY = `
       // Pied des murs : éclaboussures et humidité, à bord irrégulier, verdies par endroits.
       // Hauteur au-dessus du terrain (en pente, voir relief.ts), pas une cote fixe.
       float detailHeight = vDetailPos.y - vcGroundHeight(vDetailPos.xz);
+      #ifdef VC_PAINTED
+      // Pied humide : un lavis à bord net, pas un dégradé.
+      float detailGround = 1.0 - smoothstep(0.17, 0.23, detailHeight + vcDab.z * 0.09 + vcDab.x * 0.05);
+      #else
       float detailGround = 1.0 - smoothstep(0.0, 0.45, detailHeight + (vcDetailBlotch - 0.44) * 0.4);
+      #endif
       diffuseColor.rgb *= 1.0 - 0.24 * detailGround;
       float detailMoss = detailGround * smoothstep(0.5, 0.8, detailStain);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.96, 0.66), detailMoss * 0.6);
