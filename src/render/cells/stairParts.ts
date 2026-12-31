@@ -42,11 +42,11 @@ import {
   type SpiralStairPlan,
 } from './stairPlan';
 
-const TREAD_WOOD = '#94704a';
-const CASING_WOOD = '#6e4d32';
-const RISER_WOOD = '#5f422c';
-const RAIL_WOOD = '#5a3d27';
-const LADDER_WOOD = '#8b6a45';
+const TREAD_WOOD = '#8b765c';
+const CASING_WOOD = '#69553f';
+const RISER_WOOD = '#5c4a39';
+const RAIL_WOOD = '#584535';
+const LADDER_WOOD = '#847058';
 const IRON = '#2b2622';
 const WAX = '#efe6d2';
 /** Mèche : sombre le jour, flamme le soir (groupe "glow"), comme celles du chandelier. */

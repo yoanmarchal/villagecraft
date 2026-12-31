@@ -2,6 +2,10 @@
  * Mobilier procédural des pièces, vu depuis la rue par les fenêtres.
  *
  * Par cellule creuse, de façon déterministe (hash des coordonnées) :
+ *  - au milieu d'une grande salle : un poteau à aisseliers sous la poutre dans
+ *    les cellules sans mur, un établi, des provisions, un rouet (rez-de-chaussée),
+ *    un métier à tisser, un berceau ou un coin de lecture (étage) dans les autres
+ *    — jamais dans une case en couloir, ni devant une porte ou un escalier ;
  *  - au centre de la cellule qui porte le chandelier de la pièce : une table
  *    et ses bancs au rez-de-chaussée, un tapis à l'étage ;
  *  - contre les murs (côtés `exterior` / `partition`, jamais `open`), un
@@ -20,7 +24,8 @@
  * (`DESIGN_CELL_METERS`) et posés avec `HUMAN_SCALE` : ils gardent leur
  * taille réelle quand la case change (config/scale.ts). La cheminée, elle,
  * suit la case : elle monte au plafond, sa hotte s'aligne sur le conduit du
- * toit. Uniquement des boîtes et des cylindres à 8 segments : ~24 sommets
+ * toit. Chaque meuble pose une ombre de contact sur le sol (la lampe de la
+ * pièce n'en projette pas). Uniquement des boîtes et des cylindres à 8 segments : ~24 sommets
  * par boîte soudée.
  */
 
@@ -28,7 +33,19 @@ import * as THREE from 'three';
 import type { CellFace } from '../../utils/cellUtils';
 import { FACE_ROTATION_Y, getColumnTop, isGableRoofCell } from '../../utils/cellUtils';
 import { varyColorBrightness } from '../../colorPalettes';
-import { boxGeo, cylinderGeo, FLOOR_T, OPENING_SIZES, WALL_T, type OpeningSpec } from '../geometryCache';
+import {
+  boxesGeo,
+  boxGeo,
+  contactShadowGeo,
+  cylinderGeo,
+  FLOOR_T,
+  OPENING_SIZES,
+  torusArcGeo,
+  WALL_T,
+  type BoxSpec,
+  type FloorRect,
+  type OpeningSpec,
+} from '../geometryCache';
 import { asDetail, asObstacle, mul, part, xform, type Part } from '../parts';
 import type { GridCell } from '../../types';
 import type { RoomLamp } from '../../utils/roomLamps';
@@ -36,23 +53,29 @@ import { offsetPolygon, polygonsOverlap, rect, type Polygon } from '../../utils/
 import type { CellContext } from './context';
 import { lampZones, openingKindsOf } from './openings';
 import { faceZone, stairObstacles } from './stairPlan';
-import { HUMAN_SCALE } from '../../config/scale';
+import { HUMAN_SCALE, meters } from '../../config/scale';
 
 /** Pose un meuble dessiné à l'échelle de référence à sa taille réelle (config/scale.ts). */
 const humanSized = (matrix: THREE.Matrix4) =>
   mul(matrix, new THREE.Matrix4().makeScale(HUMAN_SCALE, HUMAN_SCALE, HUMAN_SCALE));
 
-const FURNITURE_WOOD = '#7a5232';
-const LIGHT_WOOD = '#9c7449';
+/** Sols et charpente (interiorParts) : ici pour que l'ombre d'un meuble ait la teinte du sol. */
+export const FLAGSTONE = '#8c8273';
+export const FLOOR_WOOD = '#8c745a';
+export const BEAM_WOOD = '#716050';
+// Teintes ternes : l'étalonnage de l'image (ColorGrade) rendait criards le bois roux et les draps francs.
+const FURNITURE_WOOD = '#6c5847';
+const LIGHT_WOOD = '#8f7b60';
 const IRON = '#2f2b28';
 const LINEN = '#e6dcc6';
-const BLANKETS = ['#8c2f2f', '#2f4f8c', '#3f6b3a', '#b08a3c'];
-const RUGS = ['#7d2a2a', '#3a4a7a', '#6b5a2a'];
+const BLANKETS = ['#75584f', '#5f656c', '#666b5c', '#8a7d66'];
+const RUGS = ['#6b4f49', '#4f5665', '#6b614e'];
 const PEWTER = '#8d9094';
-const BREAD = '#b5823f';
+const BREAD = '#a58358';
 const WAX = '#efe6d2';
+const SACKING = '#a3957c';
 /** Tentures : fond, puis bordure et motif (plus clairs). */
-const TAPESTRIES = ['#6e2430', '#27406b', '#2f5a3a', '#6b4a1f'];
+const TAPESTRIES = ['#634a48', '#51575f', '#525a50', '#625540'];
 const WOOD_MAT = { roughness: 0.85 };
 const PEWTER_MAT = { roughness: 0.45, metalness: 0.6 };
 const CLOTH_MAT = { roughness: 1 };
@@ -77,6 +100,8 @@ export const HOOD_REACH = WALL_GAP + HOOD_D;
 export const FLUE_OFFSET = INNER - WALL_GAP - HOOD_D / 2;
 /** Sous-face du plafond enduit (interiorParts : `0.5 − FLOOR_T − CEILING_T`). */
 const CEILING_BOTTOM_Y = 0.5 - FLOOR_T - 0.006;
+/** Sous-face de la poutre (interiorParts : `BEAM_H`). */
+const BEAM_BOTTOM_Y = CEILING_BOTTOM_Y - 0.05;
 
 type Corner = 'backLeft' | 'backRight' | 'frontLeft' | 'frontRight';
 
@@ -97,29 +122,52 @@ function hashOf(x: number, y: number, z: number, salt: number): number {
 const box = (w: number, h: number, d: number, color: string, mat: Part['mat'], pos: [number, number, number]) =>
   part(boxGeo(w, h, d), color, mat, xform(pos));
 
-/** Emprise au sol (rectangle englobant, repère de la cellule) de parts posés par `matrix`. */
-function footprintOf(parts: Part[], matrix: ReturnType<typeof xform>): Polygon {
+/** Assemblage de boîtes d'une même teinte : un seul part. */
+const boxes = (color: string, mat: Part['mat'], specs: BoxSpec[]) => part(boxesGeo(specs), color, mat, xform());
+
+/** Emprise au sol [x0, z0, x1, z1] (repère de la cellule) de parts posés par `matrix`. */
+function footprintOf(parts: Part[], matrix: ReturnType<typeof xform>): FloorRect {
   let x0 = Infinity;
   let x1 = -Infinity;
   let z0 = Infinity;
   let z1 = -Infinity;
-  const v = new THREE.Vector3();
+  const bounds = new THREE.Box3();
+  const toCell = new THREE.Matrix4();
   for (const p of parts) {
-    const toCell = mul(matrix, p.matrix);
-    const position = p.geo.getAttribute('position');
-    for (let i = 0; i < position.count; i += 1) {
-      v.fromBufferAttribute(position, i).applyMatrix4(toCell);
-      x0 = Math.min(x0, v.x);
-      x1 = Math.max(x1, v.x);
-      z0 = Math.min(z0, v.z);
-      z1 = Math.max(z1, v.z);
-    }
+    if (!p.geo.boundingBox) p.geo.computeBoundingBox();
+    bounds.copy(p.geo.boundingBox!).applyMatrix4(toCell.multiplyMatrices(matrix, p.matrix));
+    x0 = Math.min(x0, bounds.min.x);
+    x1 = Math.max(x1, bounds.max.x);
+    z0 = Math.min(z0, bounds.min.z);
+    z1 = Math.max(z1, bounds.max.z);
   }
-  return rect(x0, z0, x1, z1);
+  return [x0, z0, x1, z1];
 }
 
+/** Ombre de contact : débord autour du meuble, teinte du sol dessous (plein, ou sur pieds). */
+const SHADOW_SPREAD = meters(0.16);
+const SHADOW_SHADE = { solid: 0.4, legs: 0.62 };
+/** Au-dessus des teintes du sol, sous ses joints (interiorParts). */
+const SHADOW_Y = FLOOR_Y + 0.0008;
+
+/** Écart minimal entre un meuble du milieu de la salle et ceux des murs. */
+const CENTRE_GAP = meters(0.1);
 /** Jeu laissé entre un meuble et un escalier ou le garde-corps d'une trémie. */
 const STAIR_GAP = 0.015;
+
+/**
+ * Meubles déjà dessinés, par sorte et variante : leurs parts ne sont jamais
+ * modifiés (`place` les copie), un clic n'a donc pas à les recomposer.
+ */
+const drawn = new Map<string, Piece | Part[]>();
+function drawnOnce<T extends Piece | Part[]>(key: string, draw: () => T): T {
+  let piece = drawn.get(key) as T | undefined;
+  if (!piece) {
+    piece = draw();
+    drawn.set(key, piece);
+  }
+  return piece;
+}
 
 // ── Meubles ───────────────────────────────────────────────────────────────
 
@@ -200,8 +248,8 @@ function bed(blanket: string): Piece {
   };
 }
 
-const BOOK_COLORS = ['#7d2a2a', '#2a4a6b', '#3f5a2a', '#6b4a1f', '#4a2a5a', '#b08a3c'];
-const POTTERY = '#a8643a';
+const BOOK_COLORS = ['#6b4540', '#44505f', '#525c46', '#64533f', '#54495c', '#93815d'];
+const POTTERY = '#96705a';
 
 /** Étagère garnie : trois planches, quelques livres et un pot (choisis par `seed`). */
 function shelves(seed: number): Piece {
@@ -358,7 +406,7 @@ function tapestry(color: string): Piece {
   const w = 0.24;
   const top = 0.66;
   const drop = 0.36;
-  const gold = '#b08a3c';
+  const gold = '#93825f';
   return {
     depth: 0.014,
     height: top + 0.01,
@@ -404,6 +452,188 @@ function desk(seed: number): Piece {
     box(stool - 0.02, 0.134, stool - 0.02, dark, WOOD_MAT, [0, 0.067, -depth / 2 + stool / 2]),
   );
   return { depth, height: top + 0.05, parts };
+}
+
+/** Banc à dossier bas, sous une fenêtre. */
+function settle(shade: number): Piece {
+  const wood = varyColorBrightness(FURNITURE_WOOD, shade);
+  return {
+    depth: 0.12,
+    height: 0.2,
+    parts: [
+      box(0.32, 0.02, 0.11, varyColorBrightness(LIGHT_WOOD, shade), WOOD_MAT, [0, 0.14, -0.005]),
+      boxes(wood, WOOD_MAT, [
+        [-0.14, 0.065, 0, 0.02, 0.13, 0.1],
+        [0.14, 0.065, 0, 0.02, 0.13, 0.1],
+        [0, 0.1, 0.045, 0.32, 0.2, 0.015],
+      ]),
+    ],
+  };
+}
+
+/** Sacs de grain debout, ficelés. */
+function sacks(shade: number): Piece {
+  const parts: Part[] = [];
+  for (const [x, z, k] of [
+    [-0.075, 0.005, 1],
+    [0.03, 0.01, 0.9],
+    [0.1, -0.012, 0.75],
+  ] as const) {
+    const color = varyColorBrightness(SACKING, shade + (k - 0.9) * 0.5);
+    parts.push(
+      part(cylinderGeo(0.032, 0.05, 0.12, 8), color, CLOTH_MAT, xform([x, 0.06 * k, z], [0, 0, 0], [k, k, k])),
+      part(cylinderGeo(0.028, 0.012, 0.025, 8), color, CLOTH_MAT, xform([x, 0.132 * k, z], [0, 0, 0], [k, k, k])),
+    );
+  }
+  return { depth: 0.12, height: 0.15, parts };
+}
+
+// ── Milieu d'une grande salle ─────────────────────────────────────────────
+
+/** Table sur tréteaux, garnie : pain, jarre, écuelles. */
+function trestleTable(seed: number): Part[] {
+  const top = 0.27;
+  const side = seed & 1 ? 1 : -1;
+  return [
+    box(0.4, 0.022, 0.18, LIGHT_WOOD, WOOD_MAT, [0, top - 0.011, 0]),
+    boxes(FURNITURE_WOOD, WOOD_MAT, [
+      ...[-0.14, 0.14].flatMap((x): BoxSpec[] => [
+        [x, (top - 0.022) / 2, -0.06, 0.02, top - 0.022, 0.02],
+        [x, (top - 0.022) / 2, 0.06, 0.02, top - 0.022, 0.02],
+        [x, 0.08, 0, 0.016, 0.016, 0.12],
+      ]),
+      [0, 0.1, 0, 0.28, 0.016, 0.016],
+    ]),
+    boxes(BREAD, CLOTH_MAT, [
+      [side * 0.12, top + 0.014, -0.03, 0.07, 0.028, 0.04],
+      [side * 0.13, top + 0.013, 0.035, 0.05, 0.026, 0.04],
+    ]),
+    part(cylinderGeo(0.024, 0.03, 0.075, 8), POTTERY, { roughness: 0.9 }, xform([-side * 0.12, top + 0.0375, 0.02])),
+    part(cylinderGeo(0.036, 0.024, 0.016, 8), PEWTER, PEWTER_MAT, xform([-side * 0.03, top + 0.008, -0.03])),
+  ];
+}
+
+/** Provisions : deux caisses, un tonneau, des sacs. */
+function stores(seed: number): Part[] {
+  const crate = (x: number, y: number, z: number): BoxSpec[] => [
+    [x, y + 0.055, z, 0.13, 0.11, 0.13],
+    [x, y + 0.095, z, 0.137, 0.018, 0.137],
+    [x, y + 0.015, z, 0.137, 0.018, 0.137],
+  ];
+  return [
+    boxes(LIGHT_WOOD, WOOD_MAT, [...crate(-0.09, 0, -0.07), ...(seed & 1 ? crate(-0.085, 0.11, -0.065) : [])]),
+    part(cylinderGeo(0.058, 0.058, 0.18, 8), FURNITURE_WOOD, WOOD_MAT, xform([0.08, 0.09, -0.07])),
+    part(cylinderGeo(0.062, 0.062, 0.012, 8), IRON, IRON_MAT, xform([0.08, 0.14, -0.07])),
+    part(cylinderGeo(0.062, 0.062, 0.012, 8), IRON, IRON_MAT, xform([0.08, 0.04, -0.07])),
+    ...sacks(0).parts.map((p) => ({ ...p, matrix: mul(xform([-0.01, 0, 0.07]), p.matrix) })),
+  ];
+}
+
+/** Rouet et son tabouret. */
+function spinningWheel(): Part[] {
+  const hub = 0.2;
+  return [
+    boxes(FURNITURE_WOOD, WOOD_MAT, [
+      [0.02, 0.09, 0, 0.3, 0.018, 0.05],
+      [-0.1, 0.04, 0.03, 0.014, 0.08, 0.014],
+      [-0.1, 0.04, -0.03, 0.014, 0.08, 0.014],
+      [0.14, 0.04, 0, 0.014, 0.08, 0.014],
+      // Montants de la roue, quenouille.
+      [0.06, 0.15, 0.024, 0.014, 0.12, 0.01],
+      [0.06, 0.15, -0.024, 0.014, 0.12, 0.01],
+      [-0.1, 0.18, 0, 0.01, 0.18, 0.01],
+    ]),
+    part(torusArcGeo(0.1, 0.008, 4, 14, Math.PI * 2), LIGHT_WOOD, WOOD_MAT, xform([0.06, hub, 0])),
+    ...[0, 1, 2].map((i) =>
+      part(boxGeo(0.196, 0.008, 0.008), LIGHT_WOOD, WOOD_MAT, xform([0.06, hub, 0], [0, 0, (i * Math.PI) / 3])),
+    ),
+    part(cylinderGeo(0.006, 0.018, 0.06, 7), SACKING, CLOTH_MAT, xform([-0.1, 0.27, 0])),
+    boxes(FURNITURE_WOOD, WOOD_MAT, [
+      [-0.03, 0.142, 0.14, 0.08, 0.016, 0.08],
+      [-0.03, 0.067, 0.14, 0.055, 0.134, 0.055],
+    ]),
+  ];
+}
+
+/** Métier à tisser : bâti, ensouples, chaîne claire et toile tissée. */
+function loom(cloth: string): Part[] {
+  const h = 0.5;
+  return [
+    boxes(FURNITURE_WOOD, WOOD_MAT, [
+      ...[-0.17, 0.17].flatMap((x): BoxSpec[] => [
+        [x, h / 2, 0.09, 0.022, h, 0.022],
+        [x, h / 2, -0.03, 0.022, h, 0.022],
+        [x, 0.09, 0.0, 0.018, 0.018, 0.24],
+        [x, h - 0.012, 0.03, 0.018, 0.02, 0.14],
+        [x, 0.13, -0.11, 0.022, 0.26, 0.022],
+      ]),
+      [0, 0.25, -0.11, 0.36, 0.026, 0.026],
+      [0, 0.25, 0.09, 0.36, 0.026, 0.026],
+      [0, h - 0.04, 0.03, 0.36, 0.022, 0.022],
+      [0, 0.31, 0.01, 0.32, 0.05, 0.01],
+    ]),
+    box(0.29, 0.004, 0.1, cloth, CLOTH_MAT, [0, 0.264, -0.055]),
+    box(0.29, 0.004, 0.09, LINEN, CLOTH_MAT, [0, 0.264, 0.045]),
+    // Toile enroulée devant.
+    part(cylinderGeo(0.02, 0.02, 0.29, 8), cloth, CLOTH_MAT, xform([0, 0.25, -0.115], [0, 0, Math.PI / 2])),
+  ];
+}
+
+/** Berceau sur ses patins. */
+function cradle(blanket: string): Part[] {
+  return [
+    boxes(FURNITURE_WOOD, WOOD_MAT, [
+      [0, 0.055, 0, 0.21, 0.012, 0.1],
+      [0, 0.095, 0.054, 0.22, 0.08, 0.01],
+      [0, 0.095, -0.054, 0.22, 0.08, 0.01],
+      [-0.11, 0.115, 0, 0.012, 0.13, 0.118],
+      [0.11, 0.095, 0, 0.012, 0.09, 0.118],
+      [-0.08, 0.022, 0, 0.014, 0.022, 0.16],
+      [0.08, 0.022, 0, 0.014, 0.022, 0.16],
+    ]),
+    box(0.15, 0.045, 0.094, blanket, CLOTH_MAT, [0.025, 0.088, 0]),
+    box(0.045, 0.03, 0.08, LINEN, CLOTH_MAT, [-0.078, 0.09, 0]),
+  ];
+}
+
+/** Guéridon et deux tabourets sur un tapis. */
+function readingCorner(seed: number): Part[] {
+  const top = 0.24;
+  return [
+    ...rug(RUGS[seed % RUGS.length]),
+    part(cylinderGeo(0.09, 0.09, 0.016, 10), LIGHT_WOOD, WOOD_MAT, xform([0, top - 0.008, 0])),
+    part(cylinderGeo(0.014, 0.03, top - 0.016, 8), FURNITURE_WOOD, WOOD_MAT, xform([0, (top - 0.016) / 2, 0])),
+    boxes(FURNITURE_WOOD, WOOD_MAT, [
+      [-0.16, 0.142, 0, 0.08, 0.016, 0.08],
+      [-0.16, 0.069, 0, 0.055, 0.13, 0.055],
+      [0.16, 0.142, 0, 0.08, 0.016, 0.08],
+      [0.16, 0.069, 0, 0.055, 0.13, 0.055],
+    ]),
+    box(0.06, 0.014, 0.045, BOOK_COLORS[seed % BOOK_COLORS.length], CLOTH_MAT, [0.02, top + 0.007, 0.015]),
+    part(cylinderGeo(0.008, 0.008, 0.05, 6), WAX, CLOTH_MAT, xform([-0.03, top + 0.025, -0.02])),
+  ];
+}
+
+/** Poteau sous la poutre (selon X) d'une salle sans mur : dé de pierre, fût, deux aisseliers. Suit la case. */
+function postParts(): { solid: Part[]; braces: Part[] } {
+  const w = meters(0.19);
+  const height = BEAM_BOTTOM_Y - FLOOR_Y;
+  const baseH = meters(0.22);
+  const arm = 0.15;
+  return {
+    solid: [
+      box(w * 1.5, baseH, w * 1.5, FLAGSTONE, WOOD_MAT, [0, baseH / 2, 0]),
+      box(w, height - baseH, w, BEAM_WOOD, WOOD_MAT, [0, (height + baseH) / 2, 0]),
+    ],
+    braces: [1, -1].map((side) =>
+      part(
+        boxGeo(arm * Math.SQRT2, w * 0.7, w * 0.7),
+        BEAM_WOOD,
+        WOOD_MAT,
+        xform([side * (arm / 2 + w * 0.3), height - arm / 2 - w * 0.2, 0], [0, 0, (side * Math.PI) / 4]),
+      ),
+    ),
+  };
 }
 
 function rug(color: string): Part[] {
@@ -509,24 +739,58 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
   const ground = cell.y === 0;
   const h = hashOf(cell.x, cell.y, cell.z, 0);
   // Chaque meuble posé est un obstacle pour le promeneur (sa boîte englobante).
-  const place = (pieceParts: Part[], matrix: ReturnType<typeof xform>) => {
+  const placed: Polygon[] = [];
+  const place = (pieceParts: Part[], matrix: ReturnType<typeof xform>, shade?: number) => {
+    const inner = footprintOf(pieceParts, matrix);
+    placed.push(rect(...inner));
+    if (shade) {
+      // Fondue autour du meuble, arrêtée au mur ; pas d'ombre au-dessus du vide d'une trémie.
+      const edge = INNER - 0.001;
+      const outer: FloorRect = [
+        Math.max(-edge, inner[0] - SHADOW_SPREAD),
+        Math.max(-edge, inner[1] - SHADOW_SPREAD),
+        Math.min(edge, inner[2] + SHADOW_SPREAD),
+        Math.min(edge, inner[3] + SHADOW_SPREAD),
+      ];
+      const hole = ctx.stairBelow?.opening.points;
+      if (!hole || !polygonsOverlap(rect(...outer), hole)) {
+        const floor = ground ? FLAGSTONE : FLOOR_WOOD;
+        // Géométrie centrée sur le meuble : la même pour tous les meubles d'une sorte.
+        const cx = (inner[0] + inner[2]) / 2;
+        const cz = (inner[1] + inner[3]) / 2;
+        const centred = ([x0, z0, x1, z1]: FloorRect): FloorRect => [x0 - cx, z0 - cz, x1 - cx, z1 - cz];
+        const geo = contactShadowGeo(centred(inner), centred(outer), shade);
+        parts.push(...asDetail([part(geo, floor, WOOD_MAT, xform([cx, SHADOW_Y, cz]))]));
+      }
+    }
     // Obstacle du promeneur, et détail fin masqué au loin.
     parts.push(...asDetail(asObstacle(pieceParts.map((p) => ({ ...p, matrix: mul(matrix, p.matrix) })))));
   };
   // Escalier de la cellule, trémie de celui qui arrive : rien ne s'y pose.
   const obstacles = stairObstacles(ctx).map((obstacle) => offsetPolygon(obstacle, STAIR_GAP));
   const blocked = (pieceParts: Part[], matrix: ReturnType<typeof xform>) =>
-    obstacles.length > 0 && obstacles.some((obstacle) => polygonsOverlap(footprintOf(pieceParts, matrix), obstacle));
+    obstacles.length > 0 &&
+    obstacles.some((obstacle) => polygonsOverlap(rect(...footprintOf(pieceParts, matrix)), obstacle));
 
   // Centre : sous le chandelier de la pièce — tourné d'un quart si l'escalier
   // gêne, ou rien (noyau d'une vis, trémie au milieu de la pièce).
   if (ctx.chandelier) {
-    const piece = ground ? diningSet() : rug(RUGS[h % RUGS.length]);
+    const piece = ground
+      ? drawnOnce('dining', diningSet)
+      : drawnOnce(`rug${h % RUGS.length}`, () => rug(RUGS[h % RUGS.length]));
     const turns = h % 2 === 0 ? [0, Math.PI / 2] : [Math.PI / 2, 0];
     const centre = turns
       .map((turn) => humanSized(xform([0, FLOOR_Y, 0], [0, turn, 0])))
       .find((m) => !blocked(piece, m));
-    if (centre) place(piece, centre);
+    if (centre) place(piece, centre, ground ? SHADOW_SHADE.legs : undefined);
+  }
+
+  const closed = (['front', 'back', 'left', 'right'] as const).filter((face) => hollow.sides[face] !== 'open');
+  if (closed.length === 0 && !ctx.chandelier && obstacles.length === 0) {
+    const post = postParts();
+    const foot = () => xform([0, FLOOR_Y, 0]);
+    place(post.solid, foot(), SHADOW_SHADE.solid);
+    parts.push(...asDetail(post.braces.map((p) => ({ ...p, matrix: mul(foot(), p.matrix) }))));
   }
 
   // Murs : une tour garde son pourtour dégagé (coins arrondis, meurtrières).
@@ -541,7 +805,7 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
     const stone = varyColorBrightness(ctx.settings.wallBaseColor, -0.18);
     const piece = fireplace(stone, CEILING_BOTTOM_Y - FLOOR_Y - 0.002);
     const faceRot = xform([0, 0, 0], [0, FACE_ROTATION_Y[face], 0]);
-    place(piece.parts, mul(faceRot, xform([0, FLOOR_Y, INNER - piece.depth / 2 - WALL_GAP])));
+    place(piece.parts, mul(faceRot, xform([0, FLOOR_Y, INNER - piece.depth / 2 - WALL_GAP])), SHADOW_SHADE.solid);
     used.add(cornerOf(face, 1, true));
     used.add(cornerOf(face, -1, true));
   }
@@ -563,26 +827,36 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
       const roll = slotSeed % 10;
       const shade = ((roll % 5) - 2) * 0.03;
       const variant = slotSeed >> 4;
-      let piece: Piece | null = null;
+      const tone = roll % 5;
+      const tapestryColor = variant % TAPESTRIES.length;
+      let draw: [key: string, draw: () => Piece] | null = null;
+      const tinted = (key: string, make: (shade: number) => Piece): typeof draw => [`${key}${tone}`, () => make(shade)];
       if (opening) {
         // Sous une fenêtre : meubles bas seulement.
-        if (roll < 4) piece = ground && roll < 2 ? barrels() : chest(shade);
+        if (roll < 2) draw = ground ? ['barrels', barrels] : tinted('settle', settle);
+        else if (roll < 4) draw = tinted('chest', chest);
+        else if (roll < 6) draw = tinted('settle', settle);
+        else if (roll < 7 && ground) draw = tinted('sacks', sacks);
       } else if (ground) {
-        if (roll < 2) piece = cupboard(shade);
-        else if (roll < 3) piece = barrels();
-        else if (roll < 4) piece = chest(shade);
-        else if (roll < 5) piece = shelves(variant);
-        else if (roll < 7) piece = workbench(variant);
-        else if (roll < 9) piece = tapestry(TAPESTRIES[variant % TAPESTRIES.length]);
+        if (roll < 2) draw = tinted('cupboard', cupboard);
+        else if (roll < 3) draw = ['barrels', barrels];
+        else if (roll < 4) draw = tinted('chest', chest);
+        else if (roll < 5) draw = [`shelves${variant & 511}`, () => shelves(variant)];
+        else if (roll < 7) draw = [`workbench${variant & 1}`, () => workbench(variant)];
+        else if (roll < 9) draw = [`tapestry${tapestryColor}`, () => tapestry(TAPESTRIES[tapestryColor])];
+        else draw = tinted('sacks', sacks);
       } else if (!hasBed && roll < 5) {
-        piece = bed(BLANKETS[roll % BLANKETS.length]);
+        draw = [`bed${roll % BLANKETS.length}`, () => bed(BLANKETS[roll % BLANKETS.length])];
       } else if (roll < 8) {
         const pick = roll % 4;
-        piece =
-          pick === 0 ? cupboard(shade) : pick === 1 ? chest(shade) : pick === 2 ? shelves(variant) : desk(variant);
+        if (pick === 0) draw = tinted('cupboard', cupboard);
+        else if (pick === 1) draw = tinted('chest', chest);
+        else if (pick === 2) draw = [`shelves${variant & 511}`, () => shelves(variant)];
+        else draw = [`desk${variant % BOOK_COLORS.length}`, () => desk(variant)];
       } else {
-        piece = tapestry(TAPESTRIES[variant % TAPESTRIES.length]);
+        draw = [`tapestry${tapestryColor}`, () => tapestry(TAPESTRIES[tapestryColor])];
       }
+      const piece = draw && drawnOnce(...draw);
       if (!piece || (opening && piece.height * HUMAN_SCALE > LOW_MAX_H)) continue;
 
       const faceRot = xform([0, 0, 0], [0, FACE_ROTATION_Y[face], 0]);
@@ -599,7 +873,35 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
       }
       used.add(near);
 
-      place(piece.parts, matrix);
+      // Une tenture pend au mur : pas d'ombre au sol.
+      place(piece.parts, matrix, piece.depth > 0.02 ? SHADOW_SHADE.solid : undefined);
+    }
+  }
+
+  // Milieu d'une grande salle, au bord ou dans un coin : on en fait le tour par
+  // les côtés ouverts. Rien dans une case en couloir (deux murs face à face),
+  // ni sur le chemin d'une porte ou d'un escalier.
+  const corridor =
+    (closed.includes('front') && closed.includes('back')) || (closed.includes('left') && closed.includes('right'));
+  if (closed.length > 0 && !corridor && !ctx.chandelier && !ctx.doorFace && obstacles.length === 0) {
+    const seed = hashOf(cell.x, cell.y, cell.z, 60);
+    const pick = seed % 8;
+    const variant = seed >> 4;
+    const book = variant % BOOK_COLORS.length;
+    const blanket = variant % BLANKETS.length;
+    let piece: Part[] | null = null;
+    if (ground) {
+      if (pick < 2) piece = drawnOnce(`trestle${variant & 1}`, () => trestleTable(variant));
+      else if (pick < 4) piece = drawnOnce(`stores${variant & 1}`, () => stores(variant));
+      else if (pick < 5) piece = drawnOnce('wheel', spinningWheel);
+    } else if (pick < 2) piece = drawnOnce(`reading${book}`, () => readingCorner(book));
+    else if (pick < 3) piece = drawnOnce(`loom${blanket}`, () => loom(BLANKETS[blanket]));
+    else if (pick < 4) piece = drawnOnce(`cradle${blanket}`, () => cradle(BLANKETS[blanket]));
+    if (piece) {
+      // Parallèle à la poutre ou en travers, à l'écart des meubles déjà posés.
+      const matrix = humanSized(xform([0, FLOOR_Y, 0], [0, ((variant >> 3) % 4) * (Math.PI / 2), 0]));
+      const footprint = offsetPolygon(rect(...footprintOf(piece, matrix)), CENTRE_GAP);
+      if (!placed.some((other) => polygonsOverlap(footprint, other))) place(piece, matrix, SHADOW_SHADE.legs);
     }
   }
 

@@ -151,7 +151,8 @@ const INTERIOR_FRAGMENT_APPLY = `
     if (vInteriorMode > 1.5 || inCavity) {
       vec3 toLamp = vInteriorLamp - vInteriorLocal + vec3(1e-4);
       float lampDistance = length(toLamp.xz);
-      float interiorLight = max(dot(normalize(vInteriorNormal), normalize(toLamp)), 0.0)
+      // Rebond des murs clairs : une face tournée à l'opposé de la lampe n'est jamais noire.
+      float interiorLight = mix(max(dot(normalize(vInteriorNormal), normalize(toLamp)), 0.0), 1.0, 0.14)
         / (1.0 + ${LAMP_FALLOFF} * lampDistance * lampDistance);
       totalEmissiveRadiance += diffuseColor.rgb * uInteriorLight * interiorLight;
     }

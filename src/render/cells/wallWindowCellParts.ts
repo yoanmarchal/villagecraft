@@ -92,7 +92,7 @@ function stonePart(size: [number, number, number], color: string, mat: MaterialS
 const ALL_EDGES = STONE_EDGE.left | STONE_EDGE.right | STONE_EDGE.top | STONE_EDGE.bottom;
 
 /** Rideaux : lin, garance, pastel, vert, ocre. */
-const CURTAINS = ['#cfc5b0', '#7a4640', '#6a7078', '#717363', '#a58a5a'];
+const CURTAINS = ['#cfc5b0', '#6f514b', '#6d7073', '#717363', '#a58a5a'];
 const CLOTH_MATERIAL = { roughness: 1 };
 
 /** Opacité des vitres : assez faible pour voir l'intérieur depuis la rue, de jour comme de nuit. */

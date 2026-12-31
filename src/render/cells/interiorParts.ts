@@ -1,6 +1,6 @@
 /**
- * Finitions intérieures d'un bloc creux : sol (dallage de pierre au
- * rez-de-chaussée, parquet aux étages — joints sombres tous les 25 cm),
+ * Finitions intérieures d'un bloc creux : sol (dallage de pierre irrégulier au
+ * rez-de-chaussée, lames de 28 cm aux étages),
  * plafond enduit sur solives, une poutre par cellule et un chandelier
  * par pièce (source de sa lumière le soir, voir roomLamps.ts). Sans elles, sol,
  * murs et plafond ont la teinte de la maçonnerie et l'intérieur se lit comme
@@ -17,34 +17,118 @@ import {
   boxGeo,
   cylinderGeo,
   FLOOR_T,
+  floorPatchesGeo,
+  hollowKey,
   hollowSheetGeo,
   innerContourXZ,
   torusArcGeo,
+  type FloorPatch,
   type OpeningSpec,
 } from '../geometryCache';
-import { asInterior, part, xform, type Part } from '../parts';
+import { asDetail, asInterior, part, xform, type Part } from '../parts';
 import { offsetPolygon, outsideSpans, outsideSpansOfBeam, type Point, type Polygon } from '../../utils/polygon';
-import { furnitureParts, HOOD_REACH } from './furnitureParts';
+import { BEAM_WOOD, FLAGSTONE, FLOOR_WOOD, furnitureParts, HOOD_REACH } from './furnitureParts';
 import { spiralLanternParts, stairParts, stairwellRailingParts, trimmerParts } from './stairParts';
 import type { CellContext } from './context';
+import { meters } from '../../config/scale';
 
-const WOOD = '#9a6b43';
-const BEAM_WOOD = '#6b4a32';
 const FLOORBOARD_T = 0.008;
 const CEILING_T = 0.006;
-/** Joints de lames, espacés de 25 cm d'une cellule à l'autre. */
-const SEAM_Z = [-0.375, -0.125, 0.125, 0.375];
+/** Axes des solives, espacés d'un quart de case d'une cellule à l'autre. */
+const JOIST_Z = [-0.375, -0.125, 0.125, 0.375];
 const BEAM_W = 0.06;
 const BEAM_H = 0.05;
 /** Solives : portées par la poutre, quatre par cellule, alignées d'une cellule à l'autre. */
 const JOIST_W = 0.028;
 const JOIST_H = 0.026;
-const JOIST_WOOD = '#7a573a';
-/** Dallage du rez-de-chaussée (les étages sont planchéiés). */
-const FLAGSTONE = '#8c8273';
+const JOIST_WOOD = '#7c6a57';
 /** Chevêtres qui bordent une trémie sous le plafond (les solives coupées s'y arrêtent). */
 const TRIMMER_W = 0.04;
 const TRIMMER_H = 0.04;
+
+/**
+ * Motifs de sol : rangées (bords en z, joint compris aux bords de la case),
+ * joints décalés dans chaque rangée. La pièce qui passe d'une case à l'autre
+ * garde la teinte de sa rangée ; celles du milieu varient avec la case.
+ */
+interface FloorPattern {
+  rows: number[];
+  /** Pièces par rangée et par case. */
+  pieces: number;
+  joint: number;
+  seamShade: number;
+  /** Écart de teinte d'une pièce à l'autre. */
+  tint: number;
+}
+const FLAGS: FloorPattern = {
+  rows: [-0.5, -0.31, -0.07, 0.1, 0.33, 0.5],
+  pieces: 3,
+  joint: meters(0.018),
+  seamShade: 0.42,
+  tint: 0.17,
+};
+const BOARDS: FloorPattern = {
+  rows: Array.from({ length: 13 }, (_, i) => i / 12 - 0.5),
+  pieces: 1,
+  joint: meters(0.008),
+  seamShade: 0.4,
+  tint: 0.17,
+};
+/** Variantes de motif, tirées par case : au-delà, la répétition ne se voit plus. */
+const FLOOR_VARIANTS = 6;
+/** Étages de hauteur du sol, l'un sur l'autre : teintes, ombres de contact des meubles, joints. */
+const TINT_Y = 0.0004;
+const SEAM_Y = 0.0012;
+
+/** Entiers → [0, 1), stable. */
+const roll = (a: number, b: number, c: number) =>
+  (((Math.imul(a + 11, 73856093) ^ Math.imul(b + 5, 19349663) ^ Math.imul(c + 3, 83492791)) >>> 4) % 997) / 997;
+
+/** Joints et teintes d'un sol, découpés au contour de la pièce et à la trémie. */
+function floorPatches(pattern: FloorPattern, variant: number, contour: Polygon, cuts: Polygon[]): FloorPatch[] {
+  const { rows, pieces, joint, seamShade, tint } = pattern;
+  const reachX = (sx: 1 | -1, z: number) => innerReach(contour, [0, z], [sx, 0]);
+  const reachZ = (sz: 1 | -1, x: number) => innerReach(contour, [x, 0], [0, sz]);
+  const patches: FloorPatch[] = [];
+  /** Bande selon X, coupée au contour et à la trémie. */
+  const band = (x0: number, x1: number, z0: number, z1: number, y: number, shade: number) => {
+    const from = Math.max(x0, -reachX(-1, z0), -reachX(-1, z1));
+    const to = Math.min(x1, reachX(1, z0), reachX(1, z1));
+    if (to - from < 0.01) return;
+    const mid = (z0 + z1) / 2;
+    for (const [s0, s1] of outsideSpansOfBeam([from, mid], [to, mid], (z1 - z0) / 2, cuts))
+      if (s1 - s0 > 0.01) patches.push([from + s0, z0, from + s1, z1, y, shade]);
+  };
+  for (let row = 0; row + 1 < rows.length; row += 1) {
+    // Un mur ferme la case : la rangée s'arrête à son nu.
+    const z0 = Math.max(rows[row], -reachZ(-1, 0) + 1e-4);
+    const z1 = Math.min(rows[row + 1], reachZ(1, 0) - 1e-4);
+    if (z1 - z0 < 0.01) continue;
+    if (row > 0) band(-0.5, 0.5, rows[row] - joint / 2, rows[row] + joint / 2, SEAM_Y, seamShade);
+    else band(-0.5, 0.5, z0, z0 + joint / 2, SEAM_Y, seamShade);
+
+    // Joints de la rangée : décalés d'une rangée à l'autre, au hasard de la variante.
+    const joints = Array.from(
+      { length: pieces },
+      (_, i) => (i + 0.5 + (row % 2 ? 0.2 : -0.2) + (roll(variant, row, i) - 0.5) * 0.35) / pieces - 0.5,
+    );
+    for (const x of joints) {
+      const from = Math.max(z0, -reachZ(-1, x));
+      const to = Math.min(z1, reachZ(1, x));
+      if (to - from < 0.01) continue;
+      for (const [s0, s1] of outsideSpans([x, from], [x, to], cuts))
+        if (s1 - s0 > 0.01) patches.push([x - joint / 2, from + s0, x + joint / 2, from + s1, SEAM_Y, seamShade]);
+    }
+    // Teinte de chaque pièce ; celles des deux bouts sont partagées avec les cases voisines.
+    const edges = [-0.5, ...joints, 0.5];
+    for (let i = 0; i + 1 < edges.length; i += 1) {
+      const shared = i === 0 || i + 2 === edges.length;
+      const shade = 1 + (roll(shared ? 0 : variant + 1, row, shared ? 9 : i) - 0.5) * tint;
+      if (Math.abs(shade - 1) > 0.015) band(edges[i], edges[i + 1], z0, z1, TINT_Y, shade);
+    }
+  }
+  return patches;
+}
 
 /**
  * Pièce de bois (ou joint) horizontale d'axe a→b à la hauteur `y`, coupée
@@ -167,13 +251,10 @@ export function interiorParts(ctx: CellContext, openings: OpeningSpec[] = []): P
 
   const floorY = -0.5 + FLOOR_T;
   const ceilingY = 0.5 - FLOOR_T;
-  // Teinte de parquet légèrement variée d'une cellule à l'autre (déterministe).
   const hash = Math.abs(Math.imul(cell.x, 73856093) ^ Math.imul(cell.y, 19349663) ^ Math.imul(cell.z, 83492791));
   // Rez-de-chaussée dallé de pierre, étages planchéiés.
   const paved = cell.y === 0;
-  const floorBase = paved ? FLAGSTONE : WOOD;
-  const floorColor = varyColorBrightness(floorBase, ((hash % 7) - 3) * 0.015);
-  const seamColor = varyColorBrightness(floorBase, -0.4);
+  const floorColor = paved ? FLAGSTONE : FLOOR_WOOD;
   const ceilingColor = varyColorBrightness(settings.wallBaseColor, -0.04);
 
   // Trémies : celle de l'escalier qui arrive par le plancher, celle de
@@ -195,24 +276,21 @@ export function interiorParts(ctx: CellContext, openings: OpeningSpec[] = []): P
     ),
   ];
 
-  // Joints des lames (selon X), à fleur du parquet.
-  const seamY = floorY + FLOORBOARD_T + 0.0005;
-  for (const z of SEAM_Z) {
-    const x0 = -innerExtentX(-1, z);
-    const x1 = innerExtentX(1, z);
-    if (x1 - x0 < 0.02) continue;
-    parts.push(...clippedRun([x0, z], [x1, z], seamY, [0.008, 0.002], floorCuts, seamColor, 0.9));
-  }
-
-  // Dallage : joints dans l'autre sens aussi (dalles de 25 cm).
-  if (paved) {
-    for (const x of SEAM_Z) {
-      const z0 = -innerExtentZ(-1, x);
-      const z1 = innerExtentZ(1, x);
-      if (z1 - z0 < 0.02) continue;
-      parts.push(...clippedRun([x, z0], [x, z1], seamY, [0.008, 0.002], floorCuts, seamColor, 0.9));
-    }
-  }
+  // Dalles ou lames : joints et teintes, à fleur du sol.
+  const pattern = paved ? FLAGS : BOARDS;
+  const variant = hash % FLOOR_VARIANTS;
+  parts.push(
+    ...asDetail([
+      part(
+        floorPatchesGeo(`${paved}|${variant}|${hollowKey(radii, hollow, floorHole)}`, () =>
+          floorPatches(pattern, variant, contour, floorCuts),
+        ),
+        floorColor,
+        { roughness: 0.85 },
+        xform([0, floorY + FLOORBOARD_T, 0]),
+      ),
+    ]),
+  );
 
   // Poutre au milieu de la cellule : elle franchit la portée entre deux murs
   // (selon Z si la cellule est fermée devant et derrière), sinon elle file
@@ -236,7 +314,7 @@ export function interiorParts(ctx: CellContext, openings: OpeningSpec[] = []): P
 
   // Solives, perpendiculaires à la poutre, plaquées sous le plafond.
   const joistY = ceilingY - CEILING_T - JOIST_H / 2;
-  for (const offset of framed ? SEAM_Z : []) {
+  for (const offset of framed ? JOIST_Z : []) {
     if (alongZ) {
       const x0 = -innerExtentX(-1, offset);
       const x1 = innerExtentX(1, offset);

@@ -9,8 +9,10 @@ import { FLOOR_T, OPENING_SIZES, WALL_T, type OpeningSpec } from '../geometryCac
 import type { Part } from '../parts';
 import type { CellContext } from './context';
 import { interiorParts } from './interiorParts';
-import { assignRoomLamps } from '../../utils/roomLamps';
-import { FLUE_OFFSET, HOOD_REACH } from './furnitureParts';
+import { assignRoomLamps, findRooms } from '../../utils/roomLamps';
+import type { Polygon } from '../../utils/polygon';
+import { WALKER_RADIUS } from '../../walk/walkConfig';
+import { BEAM_WOOD, FLUE_OFFSET, HOOD_REACH } from './furnitureParts';
 
 // Intercepte chaque appel pendant une vraie construction : contexte,
 // ouvertures exactes de la cellule et meubles produits (repère cellule).
@@ -74,6 +76,25 @@ const along = (v: THREE.Vector3, face: CellFace) => {
 /** Demi-largeur du passage à garder libre devant une porte. */
 const DOOR_CLEAR = OPENING_SIZES.door.w / 2 + 0.05;
 
+/** Pièces de tous les villages construits : appels reliés par leurs côtés ouverts. */
+function roomsOf(all: typeof calls): Array<typeof calls> {
+  const byLookup = new Map<unknown, typeof calls>();
+  for (const call of all) byLookup.set(call.ctx.lookup, [...(byLookup.get(call.ctx.lookup) ?? []), call]);
+  return [...byLookup.values()].flatMap((calls) => {
+    const callOf = new Map(calls.map((call) => [call.ctx.cell, call]));
+    return findRooms([...callOf.keys()], calls[0].ctx.lookup).map((room) => room.map((cell) => callOf.get(cell)!));
+  });
+}
+
+function insidePolygon([x, z]: [number, number], polygon: Polygon): boolean {
+  let inside = false;
+  polygon.forEach(([x0, z0], i) => {
+    const [x1, z1] = polygon[(i + 1) % polygon.length];
+    if (z0 > z !== z1 > z && x < x0 + ((z - z0) / (z1 - z0)) * (x1 - x0)) inside = !inside;
+  });
+  return inside;
+}
+
 function buildVillages() {
   calls.length = 0;
   roofs.length = 0;
@@ -122,7 +143,8 @@ describe('furnitureParts', () => {
     let checkedDoors = 0;
     let checkedWindows = 0;
     for (const { ctx, openings, parts } of furnished) {
-      const vertices = verticesOf(parts);
+      // Une ombre au sol ne gêne personne.
+      const vertices = verticesOf(parts.filter((p) => !p.geo.hasAttribute('shade')));
       for (const face of FACES) {
         const opening = openings.find((o) => o.face === face);
         const nearWall = vertices.filter((v) => towards(v, face) > INNER - 0.18);
@@ -148,8 +170,98 @@ describe('furnitureParts', () => {
 
   it('places shelves and workbenches somewhere', () => {
     const colors = new Set(furnished.flatMap(({ parts }) => parts.map((p) => p.color)));
-    expect(colors.has('#a8643a')).toBe(true); // pots : établis, étagères
-    expect(colors.has('#2a4a6b')).toBe(true); // livres
+    expect(colors.has('#96705a')).toBe(true); // pots : établis, étagères
+    expect(colors.has('#44505f')).toBe(true); // livres
+  });
+
+  it('fills the middle of large rooms and still lets one walk all around them', () => {
+    const open = (ctx: CellContext) => FACES.filter((face) => ctx.hollow!.sides[face] === 'open');
+    expect(
+      calls.filter(({ ctx, parts }) => open(ctx).length === 4 && parts.some((p) => p.color === BEAM_WOOD)),
+    ).not.toEqual([]);
+
+    // Plan de chaque étage à 5 cm près : ce qu'un promeneur peut atteindre sans heurter un meuble ni un mur.
+    const STEP = 1 / 32;
+    const RADIUS = WALKER_RADIUS;
+    for (const room of roomsOf(calls)) {
+      const solid = new Map<string, Array<[number, number, number, number]>>();
+      for (const { ctx, parts } of room) {
+        const byObstacle = new Map<unknown, THREE.Box2>();
+        for (const p of parts) {
+          if (!p.obstacle) continue;
+          const box = byObstacle.get(p.obstacle) ?? new THREE.Box2();
+          // Un tapis s'enjambe, une tenture pend au mur.
+          for (const v of verticesOf([p])) if (v.y > FLOOR_Y + 0.02) box.expandByPoint(new THREE.Vector2(v.x, v.z));
+          byObstacle.set(p.obstacle, box);
+        }
+        solid.set(
+          `${ctx.cell.x},${ctx.cell.z}`,
+          [...byObstacle.values()].filter((b) => !b.isEmpty()).map((b) => [b.min.x, b.min.y, b.max.x, b.max.y]),
+        );
+      }
+      const cellOf = new Map(room.map((call) => [`${call.ctx.cell.x},${call.ctx.cell.z}`, call.ctx]));
+      const free = (wx: number, wz: number) => {
+        const [x, z] = [Math.round(wx), Math.round(wz)];
+        const ctx = cellOf.get(`${x},${z}`);
+        if (!ctx) return false;
+        const [lx, lz] = [wx - x, wz - z];
+        const limit = INNER - RADIUS;
+        const { sides } = ctx.hollow!;
+        if ((sides.right !== 'open' && lx > limit) || (sides.left !== 'open' && lx < -limit)) return false;
+        if ((sides.front !== 'open' && lz > limit) || (sides.back !== 'open' && lz < -limit)) return false;
+        return !solid
+          .get(`${x},${z}`)!
+          .some(([x0, z0, x1, z1]) => lx > x0 - RADIUS && lx < x1 + RADIUS && lz > z0 - RADIUS && lz < z1 + RADIUS);
+      };
+      // Départ : le bord partagé de la première cellule, puis diffusion.
+      const key = (i: number, j: number) => `${i},${j}`;
+      const starts = room.flatMap(({ ctx }) =>
+        open(ctx).map((face) => [
+          Math.round((ctx.cell.x + 0.5 * Math.sin(FACE_ROTATION_Y[face])) / STEP),
+          Math.round((ctx.cell.z + 0.5 * Math.cos(FACE_ROTATION_Y[face])) / STEP),
+        ]),
+      );
+      if (starts.length === 0) continue;
+      const seen = new Set([key(starts[0][0], starts[0][1])]);
+      const queue = [starts[0]];
+      while (queue.length > 0) {
+        const [i, j] = queue.pop()!;
+        for (const [di, dj] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const next = key(i + di, j + dj);
+          if (seen.has(next) || !free((i + di) * STEP, (j + dj) * STEP)) continue;
+          seen.add(next);
+          queue.push([i + di, j + dj]);
+        }
+      }
+      // Toutes les ouvertures entre cellules de la pièce sont atteintes.
+      expect(starts.filter(([i, j]) => !seen.has(key(i, j)))).toEqual([]);
+    }
+  });
+
+  it('grounds furniture with a contact shadow that never hangs over a stairwell', () => {
+    const shadows = furnished.flatMap(({ ctx, parts }) =>
+      parts.filter((p) => p.geo.getAttribute('shade')).map((p) => ({ ctx, p })),
+    );
+    expect(shadows.length).toBeGreaterThan(20);
+    for (const { ctx, p } of shadows) {
+      const shade = p.geo.getAttribute('shade');
+      const values = Array.from({ length: shade.count }, (_, i) => shade.getX(i));
+      expect(Math.max(...values)).toBe(1);
+      expect(Math.min(...values)).toBeLessThan(0.7);
+      // Un aplat vu du dessus : ses triangles tournent vers le haut.
+      expect(p.obstacle).toBeUndefined();
+      const [a, b, c] = [0, 1, 2].map((i) =>
+        new THREE.Vector3().fromBufferAttribute(p.geo.getAttribute('position'), p.geo.index!.getX(i)),
+      );
+      expect(b.sub(a).cross(c.sub(a)).y).toBeGreaterThan(0);
+      const hole = ctx.stairBelow?.opening.points;
+      if (hole) for (const v of verticesOf([p])) expect(insidePolygon([v.x, v.z], hole)).toBe(false);
+    }
   });
 
   it('gives most ground-floor rooms a fireplace, on a wall with no opening', () => {
@@ -184,7 +296,7 @@ describe('furnitureParts', () => {
     for (const { ctx, openings } of fires) {
       const face = ctx.fireplaceFace!;
       // interiorParts appelle furnitureParts (intercepté) : on ne garde que la poutre.
-      const beam = interiorParts(ctx, openings).filter((p) => p.color === '#6b4a32');
+      const beam = interiorParts(ctx, openings).filter((p) => p.color === BEAM_WOOD);
       const reach = Math.max(...verticesOf(beam).map((v) => towards(v, face)));
       expect(reach).toBeLessThan(INNER - HOOD_REACH + 0.006);
       if (reach > INNER - HOOD_REACH - 0.01) stopped += 1;

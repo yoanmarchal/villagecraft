@@ -672,7 +672,8 @@ function isFinitePart(p: Part): boolean {
  * Format compact — 33 octets par sommet au lieu de 56 :
  *  - position : Float32 × 3 ;
  *  - normal   : Int8 normalisé × 3 (précision 1/127, invisible à l'éclairage) ;
- *  - color    : Uint8 normalisé × 3 (couleurs plates par part) ;
+ *  - color    : Uint8 normalisé × 3 (couleur plate par part, × l'attribut
+ *    `shade` de la géométrie si elle en a un : sols, ombres de contact) ;
  *  - aCell    : Int16 × 4 = (pivot de la cellule : x et z × 2, y × 100 ; w) avec
  *    w = code × 4 + mode d'éclairage intérieur (0, 1 coque, 2 aménagement) ;
  *    code = hauteur de chute × 100 (mode 0) ou décalage vers le chandelier
@@ -775,6 +776,17 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
       cellData[c + 3] = fall;
 
       spawns[offset + i] = p.spawn;
+    }
+    // Teinte par sommet (motifs de sol, ombres de contact) : multiplie la couleur du part.
+    const shade = p.geo.attributes.shade;
+    if (shade) {
+      for (let i = 0; i < count; i++) {
+        const o = (offset + i) * 3;
+        const k = shade.getX(i);
+        colors[o] = Math.min(255, Math.round(color.r * 255 * k));
+        colors[o + 1] = Math.min(255, Math.round(color.g * 255 * k));
+        colors[o + 2] = Math.min(255, Math.round(color.b * 255 * k));
+      }
     }
     offset += count;
   }
