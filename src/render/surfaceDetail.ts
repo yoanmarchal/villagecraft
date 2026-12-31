@@ -97,8 +97,13 @@ export const DETAIL_ALBEDO_APPLY = `
     // Déplacée de plus que l'épaisseur d'un mur, l'ombre laisserait le soleil entrer dans les coins.
     vcRagged = 1.0 - step(0.5, vInteriorMode);
     // Lavis transparents qui courent d'une pierre ou d'une tuile à l'autre : un
-    // froid, un chaud, un léger voile. Atténués sur l'aménagement des pièces.
-    float washAmount = vInteriorMode < 1.5 ? 1.0 : 0.35;
+    // froid, un chaud, un léger voile. Atténués sur l'aménagement des pièces
+    // et sur l'enduit des murs, où ils feraient des taches d'humidité.
+    float washAmount = mix(0.3, 1.0, vcRagged);
+    // Une face plane d'une pièce n'a qu'un ton : ses touches viennent de la lampe (growMaterial.ts).
+    vcEdgeAmount = vcRagged;
+    // Ombre réchauffée par les boiseries et la lampe : dehors, elle prend le bleu du ciel.
+    vcShadeHue = mix(vec3(1.28, 1.0, 0.68), vec3(1.0), vcRagged);
     vec3 detailWash = mix(vec3(1.0), vec3(0.84, 0.88, 0.93), smoothstep(0.16, 0.26, vcDab.z + vcDab.x * 0.12))
       * mix(vec3(1.0), vec3(1.1, 1.02, 0.88), smoothstep(0.2, 0.3, vcDab.w - vcDab.y * 0.12))
       * (1.0 + 0.04 * vcDab.y);

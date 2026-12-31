@@ -155,7 +155,16 @@ const INTERIOR_FRAGMENT_APPLY = `
       // Rebond des murs clairs : une face tournée à l'opposé de la lampe n'est jamais noire.
       float interiorLight = mix(max(dot(normalize(vInteriorNormal), normalize(toLamp)), 0.0), 1.0, 0.14)
         / (1.0 + ${LAMP_FALLOFF} * lampDistance * lampDistance);
+      #ifdef VC_PAINTED
+      // Style peint : halos de lampe francs, au bord déchiré ; ambrés près d'elle, plus sourds au fond.
+      float lampStep = log2(max(interiorLight, 1e-3)) * 1.4 + vcDab.z * 0.22 + vcDab.x * 0.12;
+      float lampFloor = floor(lampStep);
+      interiorLight = exp2((lampFloor + smoothstep(0.44, 0.56, lampStep - lampFloor)) / 1.4);
+      totalEmissiveRadiance += diffuseColor.rgb * uInteriorLight * interiorLight
+        * mix(vec3(0.92, 0.94, 1.12), vec3(1.08, 1.0, 0.84), smoothstep(0.15, 0.6, interiorLight));
+      #else
       totalEmissiveRadiance += diffuseColor.rgb * uInteriorLight * interiorLight;
+      #endif
     }
   }
 `;

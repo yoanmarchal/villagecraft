@@ -135,6 +135,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - Nuit, couchant, matin, brume : teintes d'ombre et couleur d'encre propres.
 - Promenade : traits et coups de pinceau vérifiés à moins d'un mètre.
 
+**Fait** : la lampe éclaire par halos francs au bord déchiré, ambrés près d'elle ; l'ombre des pièces est réchauffée (dehors elle garde le bleu du ciel) et l'enduit perd ses lavis, qui faisaient des taches d'humidité. L'encre prend la teinte de ce qu'elle borde, donc celle de chaque ambiance, et reste plus sombre que lui la nuit. Traits et touches vérifiés à moins d'un mètre d'un mur, dedans et dehors ; le déplacement en promenade n'est pas testable automatiquement. Coût : dans le bruit de mesure.
+
 ### 9. Budget, choix du style et documentation
 
 - Niveaux de `qualityBudget.ts` complétés (tableau ci-dessous), temps de compilation des shaders mesuré à froid.

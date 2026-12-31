@@ -67,7 +67,8 @@ const FRAGMENT_SHADER = `
     );
     ink = clamp(ink * press, 0.0, 1.0) * 0.8 * step(1.0 / uInkPlanes.y * 1.5, here);
 
-    vec3 pigment = mix(vec3(0.03, 0.019, 0.013), inputColor.rgb * 0.14, 0.55);
+    // Prend la teinte de ce qu'elle borde ; la nuit, elle reste plus sombre que lui.
+    vec3 pigment = min(mix(vec3(0.03, 0.019, 0.013), inputColor.rgb * 0.14, 0.55), inputColor.rgb * 0.45);
     outputColor = vec4(mix(inputColor.rgb, pigment, ink), id);
   }
 `;
