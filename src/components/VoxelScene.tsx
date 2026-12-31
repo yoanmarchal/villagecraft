@@ -21,7 +21,9 @@ import { createBoxWorld } from '../walk/walkWorld';
 import { treeTrunkBoxes } from '../walk/treeColliders';
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { ColorGrade } from './ColorGrade';
+import { Brush } from './Brush';
 import { Ink } from './Ink';
+import { PaperGrain } from './PaperGrain';
 import { ToneMappingMode } from 'postprocessing';
 import { useControlStore, type ControlState } from '../store/controlStore';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
@@ -46,6 +48,10 @@ const GRADE_SATURATION = 1.16;
 const PAINTED_AO = 0.4;
 /** Les tons du style peint sont déjà choisis : l'étalonnage les pousse moins. */
 const PAINTED_GRADE = { contrast: 1.16, saturation: 0.98 };
+/** Une peinture n'a ni objectif ni halo : bloom et vignette réduits. */
+const PAINTED_BLOOM = 0.6;
+const PAINTED_VIGNETTE = 0.5;
+const PAPER_STRENGTH = 0.13;
 /** Pierre éclairée qui renvoie sa lumière dans les rues (skyLightColors). */
 const STONE_BOUNCE = '#c9b594';
 
@@ -251,6 +257,7 @@ export function VoxelScene({
   );
   const painted = renderStyle === 'painted';
   const inked = painted && quality.ink;
+  const brushed = painted && quality.brush;
   useLayoutEffect(() => {
     const { sun, shade } = paintLight({
       ambientIntensity,
@@ -536,7 +543,7 @@ export function VoxelScene({
           le renderbuffer MSAA reste en DEPTH24 alors que la texture est en
           DEPTH32F, et la résolution MSAA (blitFramebuffer) échoue à chaque
           frame sur les pilotes stricts (Metal/macOS) : GL_INVALID_OPERATION. */}
-      <EffectComposer key={`${showAo ? 'ao' : 'plain'}${inked ? '-ink' : ''}`}>
+      <EffectComposer key={`${showAo ? 'ao' : 'plain'}${inked ? '-ink' : ''}${brushed ? '-brush' : ''}`}>
         {/* Occlusion ambiante en premier : elle doit assombrir la scène avant
             que bloom/vignette ne s'appliquent. */}
         {showAo && AmbientOcclusion ? (
@@ -545,6 +552,7 @@ export function VoxelScene({
           <></>
         )}
         {/* Avant le bloom : une fenêtre allumée déborde sur le trait, pas l'inverse. */}
+        {brushed ? <Brush /> : <></>}
         {inked ? <Ink /> : <></>}
         {bloomEnabled ? (
           <Bloom
@@ -552,6 +560,7 @@ export function VoxelScene({
             luminanceThreshold={bloomLuminanceThreshold}
             luminanceSmoothing={bloomLuminanceSmoothing}
             height={bloomHeight}
+            intensity={painted ? PAINTED_BLOOM : 1}
           />
         ) : (
           <></>
@@ -566,8 +575,18 @@ export function VoxelScene({
           saturation={painted ? PAINTED_GRADE.saturation : GRADE_SATURATION}
           night={nightAmount(skyTopColor)}
         />
-        {noiseOpacity > 0 ? <Noise opacity={noiseOpacity} /> : <></>}
-        <Vignette eskil={false} offset={vignetteOffset} darkness={vignetteDarkness} />
+        {noiseOpacity <= 0 ? (
+          <></>
+        ) : painted ? (
+          <PaperGrain strength={PAPER_STRENGTH} />
+        ) : (
+          <Noise opacity={noiseOpacity} />
+        )}
+        <Vignette
+          eskil={false}
+          offset={vignetteOffset}
+          darkness={painted ? vignetteDarkness * PAINTED_VIGNETTE : vignetteDarkness}
+        />
       </EffectComposer>
     </Canvas>
   );

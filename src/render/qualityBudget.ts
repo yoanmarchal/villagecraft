@@ -11,14 +11,16 @@ export interface Quality {
   tufts: boolean;
   /** Trait d'encre (style peint seulement). */
   ink: boolean;
+  /** Filtre pinceau (style peint seulement) : 36 lectures par pixel, PC à l'aise uniquement. */
+  brush: boolean;
 }
 
 /** Du plus beau au plus léger : la résolution d'abord, le coût qui se voit le moins sur un écran dense. */
 export const QUALITY_LEVELS: readonly Quality[] = [
-  { dpr: 2, ambientOcclusion: true, tufts: true, ink: true },
-  { dpr: 1.5, ambientOcclusion: true, tufts: true, ink: true },
-  { dpr: 1.25, ambientOcclusion: false, tufts: true, ink: true },
-  { dpr: 1, ambientOcclusion: false, tufts: false, ink: false },
+  { dpr: 2, ambientOcclusion: true, tufts: true, ink: true, brush: true },
+  { dpr: 1.5, ambientOcclusion: true, tufts: true, ink: true, brush: false },
+  { dpr: 1.25, ambientOcclusion: false, tufts: true, ink: true, brush: false },
+  { dpr: 1, ambientOcclusion: false, tufts: false, ink: false, brush: false },
 ];
 
 /** Temps d'image médian à ne pas dépasser (ms) : 60 images/s visées, 45 tolérées. */

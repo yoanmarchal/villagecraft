@@ -127,6 +127,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - Bloom et vignettage réduits dans ce style.
 - **Fichiers** : `src/components/PaperGrain.tsx`, `src/components/BrushPass.tsx` (nouveaux).
 
+**Fait** ([PaperGrain.tsx](../src/components/PaperGrain.tsx), [Brush.tsx](../src/components/Brush.tsx)) : papier fixé à l'écran à la place du grain (coupé avec lui), filtre de Kuwahara sous l'encre au premier cran de qualité seulement, bloom à 60 % et vignette à 50 %. Coût en 1080p sur RTX 4090 : 2 % en moyenne, dans le bruit (526 contre 538 images/s en 12×12, 355 contre 360 en 20×20).
+
 ### 8. Intérieurs, nuit et promenade
 
 - Pièces : mêmes tons plats, palette chaude autour de la lampe.
