@@ -430,6 +430,7 @@ export function VoxelScene({
         sunPosition={directionalPosition}
         sunColor={directionalColor}
         sunIntensity={directionalIntensity}
+        painted={painted}
       />
       <Exposure value={exposure} />
       <fog attach="fog" args={[fogColor, fogNear * scale, fogFar * scale]} />

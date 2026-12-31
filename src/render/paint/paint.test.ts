@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { AMBIENCE_PRESETS } from '../../config/ambiencePresets';
+import { paintClouds } from './clouds';
 import { paintDabs } from './dabs';
 import { paintLight } from './paintLight';
 import { injectPaint, paintUniforms, setPainted } from './toneGlsl';
@@ -44,6 +45,27 @@ describe('paintDabs', () => {
   });
 });
 
+describe('paintClouds', () => {
+  const [width, height] = [256, 64];
+  const data = paintClouds(width, height);
+  const cover = (x: number, y: number) => data[(y * width + x) * 2 + 1];
+
+  it('laisse du ciel entre les nuages, et rien au ras de l’horizon', () => {
+    const covered = data.filter((value, i) => i % 2 === 1 && value > 128).length / (width * height);
+    expect(covered).toBeGreaterThan(0.1);
+    expect(covered).toBeLessThan(0.6);
+    for (let x = 0; x < width; x += 1) expect(cover(x, 0)).toBe(0);
+  });
+
+  it('se raccorde d’un bord à l’autre', () => {
+    // Pas plus de saut au raccord qu'entre deux colonnes voisines quelconques.
+    const jump = (a: number, b: number) =>
+      Array.from({ length: height }, (_, y) => Math.abs(cover(a, y) - cover(b, y))).reduce((s, v) => s + v, 0);
+    const largest = Math.max(...Array.from({ length: width - 1 }, (_, x) => jump(x, x + 1)));
+    expect(jump(width - 1, 0)).toBeLessThanOrEqual(largest);
+  });
+});
+
 describe('injectPaint', () => {
   const compile = (material: THREE.Material) => {
     const shader = { uniforms: {}, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
@@ -67,6 +89,7 @@ describe('injectPaint', () => {
     expect(fragmentShader).toContain('vDirectionalShadowCoord[ i ] + vcShadowShift');
     expect(fragmentShader).toContain('uPaintSun * mix(');
     expect(fragmentShader).toContain('vcDab = vec4(');
+    expect(fragmentShader).toContain('float airDepth');
     expect(uniforms).toMatchObject(paintUniforms);
   });
 });

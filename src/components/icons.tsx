@@ -39,6 +39,14 @@ export const RaiseIcon = () => (
   </Icon>
 );
 
+/** Style peint : un pinceau et sa touche. */
+export const PaintIcon = () => (
+  <Icon>
+    <path d="M20 3.5c-4 1.8-7.6 5-9.6 8.6l2.5 2.5c3.6-2 6.4-6.6 7.1-11.1Z" />
+    <path d="M9.4 13.4c-2.6-.2-3.6 1.6-3.8 3.4-.1 1.4-.9 2.4-2.1 3.1 3.6 1 8 .1 8.4-3.9" />
+  </Icon>
+);
+
 /** Creuser le terrain : une cuvette et une flèche vers le bas. */
 export const LowerIcon = () => (
   <Icon>

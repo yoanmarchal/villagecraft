@@ -21,6 +21,7 @@ import {
   GridSizeIcon,
   HelpIcon,
   LowerIcon,
+  PaintIcon,
   RaiseIcon,
   RedoIcon,
   ShareIcon,
@@ -223,6 +224,7 @@ function AmbiencePicker() {
 }
 
 export function Toolbar() {
+  const painted = useControlStore((state) => state.renderStyle === 'painted');
   const toolMode = useUiStore((state) => state.toolMode);
   const walking = useUiStore((state) => state.viewMode === 'walk');
   const toast = useUiStore((state) => state.toast);
@@ -316,6 +318,14 @@ export function Toolbar() {
         <div className="tool-group">
           <GridSizePicker />
           <AmbiencePicker />
+          <ToolButton
+            text="Painted"
+            label={painted ? 'Painted style: back to the realistic one' : 'Painted style'}
+            pressed={painted}
+            onClick={() => useControlStore.setState({ renderStyle: painted ? 'realistic' : 'painted' })}
+          >
+            <PaintIcon />
+          </ToolButton>
           {/* Promenade : souris + clavier (pointer lock), pas encore de commandes tactiles. */}
           {!isTouchOnly() && (
             <ToolButton

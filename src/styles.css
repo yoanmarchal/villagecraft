@@ -224,7 +224,8 @@ input {
   transform: scale(0.94);
 }
 
-.tool-button[aria-pressed='true'] {
+/* `:not(:disabled)` : à égalité avec le survol, qui sinon mettait le texte clair sur fond clair. */
+.tool-button[aria-pressed='true']:not(:disabled) {
   background: var(--ui-accent-strong);
   color: var(--ui-on-accent);
   box-shadow: 0 2px 6px rgba(169, 69, 48, 0.35);

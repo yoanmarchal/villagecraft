@@ -1,6 +1,6 @@
 # Plan : rendu peint inspiré de Shadeland
 
-Statut : **en cours, étape par étape** (chaque étape dit ce qui est fait) (réglage « style » du panneau avancé, section Post-processing). Choix faits : le style peint est une option à côté du réaliste jusqu'à l'étape 9, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
+Statut : **en cours, étape par étape** (chaque étape dit ce qui est fait) (bouton « Painted » de la barre d'outils). Choix faits : le style peint est une option à côté du réaliste jusqu'à l'étape 9, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
 
 ## Ce que l'analyse a montré
 
@@ -105,6 +105,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - Cumulus peints une fois dans une texture (2048 × 512, environ 6 Mo), **immobiles**, redessinés au changement d'ambiance.
 - Air par paliers à la place du brouillard lisse : le jaune et le rouge s'effacent d'abord, puis tout pâlit. Le départ se fait derrière le village.
 - **Fichiers** : `SkyDome.tsx`, `src/render/paint/clouds.ts` (nouveau), `fog_fragment` des matériaux.
+
+**Fait** (`clouds.ts`, `SkyDome.tsx`, bloc `AIR` de `toneGlsl.ts`) : dégradé en lavis, cumulus immobiles peints une fois (2048 × 512, deux canaux, 2 Mo), air par paliers qui refroidit avant de pâlir. La texture ne porte que des valeurs : l'ambiance la colore, rien n'est à redessiner. Le bouton « Painted » de la barre d'outils (étape 9) est arrivé avec cette étape.
 
 ### 6. Encre
 

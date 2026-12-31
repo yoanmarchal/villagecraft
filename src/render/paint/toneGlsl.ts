@@ -91,6 +91,23 @@ const TONES = `
   #endif
 `;
 
+// Air : le lointain perd d'abord ses couleurs chaudes, puis pâlit, par paliers au bord déchiré.
+const AIR = `
+  #ifdef USE_FOG
+  {
+    float airDepth = smoothstep(fogNear, fogFar, vFogDepth);
+    float airRise = airDepth * 9.0 + (vcDab.z + vcDab.w) * 0.22;
+    float airStep = floor(airRise);
+    float air = clamp((airStep + smoothstep(0.25, 0.75, airRise - airStep)) / 9.0, 0.0, 1.0);
+    // Rejoint le vrai brouillard au bout, où le terrain doit se perdre dans l'horizon.
+    air = mix(air, airDepth, smoothstep(0.75, 1.0, airDepth));
+    float airLuminance = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, airLuminance * vec3(0.82, 1.03, 1.12), smoothstep(0.0, 0.45, air) * 0.6);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, air);
+  }
+  #endif
+`;
+
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(
   'vDirectionalShadowCoord[ i ]',
   '( vDirectionalShadowCoord[ i ] + vcShadowShift )',
@@ -114,6 +131,7 @@ export function injectPaint(
   shader.fragmentShader = shader.fragmentShader
     .replace('void main() {', `${DECLARATIONS}\nvoid main() {\n${START}`)
     .replace('#include <lights_fragment_begin>', `${SHADOW_SHIFT}\n${LIGHTS}`)
+    .replace('#include <fog_fragment>', AIR)
     .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${TONES}`);
 }
 

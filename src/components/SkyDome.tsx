@@ -10,10 +10,12 @@
  * tout est calculé par fragment, sur un seul triangle-écran de sphère.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { NOISE_GLSL } from '../render/surfaceDetail';
+import { createCloudTexture, PAINTED_SKY } from '../render/paint/clouds';
+import { paintUniforms, setPainted } from '../render/paint/toneGlsl';
 
 interface SkyDomeProps {
   top: string;
@@ -22,6 +24,8 @@ interface SkyDomeProps {
   sunPosition: [number, number, number];
   sunColor: string;
   sunIntensity: number;
+  /** Style peint : lavis et cumulus (render/paint/clouds.ts). */
+  painted: boolean;
 }
 
 const VERTEX_SHADER = `
@@ -41,6 +45,10 @@ const FRAGMENT_SHADER = `
   uniform vec3 uSunDirection;
   uniform vec3 uSunLight; // couleur × intensité de la lumière directionnelle
   varying vec3 vSkyDirection;
+  #ifdef VC_PAINTED
+    uniform sampler2D uDabs;
+    uniform sampler2D uClouds;
+  #endif
 
   ${NOISE_GLSL}
 
@@ -48,12 +56,15 @@ const FRAGMENT_SHADER = `
     vec3 direction = normalize(vSkyDirection);
     float elevation = max(direction.y, 0.0);
 
-    // Dégradé : l'horizon s'éclaircit vite, le zénith sature lentement.
-    vec3 color = mix(uHorizon, uTop, 1.0 - exp(-elevation * 3.6));
-
     float sunAlignment = max(dot(direction, uSunDirection), 0.0);
     float skyLuminance = dot(uTop, vec3(0.2126, 0.7152, 0.0722));
     float night = 1.0 - smoothstep(0.015, 0.09, skyLuminance);
+
+    #ifdef VC_PAINTED
+${PAINTED_SKY}
+    #else
+    // Dégradé : l'horizon s'éclaircit vite, le zénith sature lentement.
+    vec3 color = mix(uHorizon, uTop, 1.0 - exp(-elevation * 3.6));
 
     // Nuages : bruit projeté sur un plan d'altitude, estompé vers l'horizon.
     vec2 cloudUv = direction.xz / (direction.y + 0.16);
@@ -64,6 +75,7 @@ const FRAGMENT_SHADER = `
     // Dessous des nuages un peu plus sombre : du volume sans raymarching.
     cloudColor *= 0.86 + 0.14 * smoothstep(0.5, 0.9, cloudDensity);
     color = mix(color, cloudColor, cloud * 0.82);
+    #endif
 
     // Étoiles : une par cellule d'un réseau sur la sphère, masquées par les nuages.
     vec3 starCell = direction * 190.0;
@@ -83,7 +95,7 @@ const FRAGMENT_SHADER = `
   }
 `;
 
-export function SkyDome({ top, horizon, sunPosition, sunColor, sunIntensity }: SkyDomeProps) {
+export function SkyDome({ top, horizon, sunPosition, sunColor, sunIntensity, painted }: SkyDomeProps) {
   const invalidate = useThree((state) => state.invalidate);
   const [material] = useState(
     () =>
@@ -95,13 +107,28 @@ export function SkyDome({ top, horizon, sunPosition, sunColor, sunIntensity }: S
           uHorizon: { value: new THREE.Color() },
           uSunDirection: { value: new THREE.Vector3(0, 1, 0) },
           uSunLight: { value: new THREE.Color() },
+          uDabs: paintUniforms.uDabs,
+          uClouds: { value: null as THREE.Texture | null },
         },
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
       }),
   );
-  useEffect(() => () => material.dispose(), [material]);
+  useEffect(
+    () => () => {
+      (material.uniforms.uClouds.value as THREE.Texture | null)?.dispose();
+      material.dispose();
+    },
+    [material],
+  );
+  useLayoutEffect(() => {
+    // Un uniform se règle par affectation ; la bande n'est peinte qu'au premier passage en style peint.
+    // eslint-disable-next-line react-hooks/immutability
+    if (painted) material.uniforms.uClouds.value ??= createCloudTexture();
+    setPainted(material, painted);
+    invalidate();
+  }, [material, painted, invalidate]);
 
   // Changement impératif → frame à demander (frameloop "demand").
   const [sunX, sunY, sunZ] = sunPosition;
