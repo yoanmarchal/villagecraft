@@ -18,6 +18,7 @@ import { applyRelief, terrainMesh } from '../render/terrainMesh';
 import { GRASS_ALBEDO, WEAR_GLSL, type WearMap } from '../render/grass';
 import { createWearUniforms, updateWearUniforms } from '../render/wearUniforms';
 import { injectWorldDetail } from '../render/surfaceDetail';
+import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 import { GrassTufts } from './GrassTufts';
 
 interface TerrainProps {
@@ -35,6 +36,8 @@ interface TerrainProps {
   wear: WearMap;
   /** Touffes d'herbe (coupées au plus bas niveau de qualité). */
   tufts: boolean;
+  /** Style peint (paint/toneGlsl.ts). */
+  painted: boolean;
 }
 
 export function Terrain({
@@ -47,6 +50,7 @@ export function Terrain({
   gridDepth,
   wear,
   tufts,
+  painted,
 }: TerrainProps) {
   // Étendue de la maille fine : ne dépend que de la taille de la grille, pas de la graine.
   const fine = Math.min(Math.ceil(reliefReach(relief)), reach - 1);
@@ -69,11 +73,14 @@ export function Terrain({
 
   const [material] = useState(() => {
     const grass = new THREE.MeshStandardMaterial();
-    grass.onBeforeCompile = (shader) =>
+    grass.onBeforeCompile = (shader) => {
       injectWorldDetail(shader, { albedo: GRASS_ALBEDO, declarations: WEAR_GLSL, uniforms: { ...wearUniforms } });
+      injectPaint(shader, grass);
+    };
     return grass;
   });
   useEffect(() => () => material.dispose(), [material]);
+  useLayoutEffect(() => setPainted(material, painted), [material, painted]);
 
   return (
     <>
@@ -93,6 +100,7 @@ export function Terrain({
           grassColor={grassColor}
           roughness={roughness}
           wearUniforms={wearUniforms}
+          painted={painted}
         />
       )}
     </>

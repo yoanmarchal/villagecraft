@@ -1,0 +1,148 @@
+# Plan : rendu peint inspiré de Shadeland
+
+Statut : **étapes 0 et 1 codées, à valider à l'image** (réglage « style » du panneau avancé, section Post-processing). Choix faits : le style peint est une option à côté du réaliste jusqu'à l'étape 9, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
+
+## Ce que l'analyse a montré
+
+Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île entière) :
+
+| Passe de Shadeland    | Temps GPU |
+| --------------------- | --------- |
+| Eau (hors sujet)      | 1,20 ms   |
+| Terrain               | 0,49 ms   |
+| Pinceau, air et encre | 0,22 ms   |
+| Arbres                | 0,16 ms   |
+| Papier                | 0,05 ms   |
+
+- **Le rendu vient des couleurs, pas des filtres.** Encre, pinceau et papier coupés, l'image reste presque la même. Un filtre posé sur notre image actuelle ne donnerait pas ce résultat.
+- **Ce qui fait le style** : 3 ou 4 tons plats choisis à la main au lieu d'un dégradé de lumière, des ombres bleu-violet, des bords de couleur en coups de pinceau, des feuilles d'un seul ton, une herbe de la couleur du sol.
+- **Ses shaders sont énormes** : le premier démarrage n'était pas fini au bout de 105 s sous Windows (3,6 s une fois en cache). On ne les copie pas tels quels.
+- **Il redessine en continu** et vise les PC. Chez nous, l'image reste fixe au repos et doit tenir sur téléphone.
+
+## Écart avec VillageCraft
+
+| Élément        | Shadeland                              | Aujourd'hui chez nous              | À faire |
+| -------------- | -------------------------------------- | ---------------------------------- | ------- |
+| Lumière        | 3 ou 4 tons plats                      | dégradé physique + AgX             | étape 1 |
+| Ombres         | bleu-violet, bord au pinceau           | sombres, bord net                  | étape 1 |
+| Pierre, toits  | lavis, arête crème, pied sombre        | vraie géométrie, teinte par pierre | étape 2 |
+| Prairie        | grands aplats selon la pente           | bruit flou, vert saturé            | étape 3 |
+| Herbe          | couleur du sol à la racine, fleurs     | touffes en bordure                 | étape 3 |
+| Arbres         | cartes de feuilles, un ton par feuille | feuilles de près, masses au loin   | étape 4 |
+| Ciel, lointain | nuages peints, air par paliers         | nuages en bruit, brouillard lisse  | étape 5 |
+| Contours       | encre fine                             | aucun                              | étape 6 |
+| Finition       | pinceau, papier                        | grain, vignettage                  | étape 7 |
+
+## Principes
+
+- **Un réglage `renderStyle`** (`realistic` / `painted`). Le style réaliste reste identique au pixel près quand le style peint est coupé. Le choix du style par défaut se fait à l'étape 9, sur captures.
+- **Aucune nouvelle dépendance**, aucune image à télécharger, aucune deuxième passe de géométrie.
+- **Mêmes villages, mêmes builders** : tout passe par les matériaux, sauf arbres, herbe et fleurs.
+- **Règles d'`AGENTS.md` conservées** : pierres et tuiles en vraie géométrie, pas de motif de toit peint, pas de faux relief, `ColorGrade` en place, grain après le tone mapping, rien d'animé au repos.
+- **Chaque étape** : captures avant/après (jour, couchant, nuit, brume, rue, façade, intérieur, arbres), `npm run perf` et `perf:fps` en A/B, validation, puis commit.
+
+## Étapes
+
+### 0. Préparation
+
+- Réglage `renderStyle` dans le store (nouvelle `version` et migration), masqué dans le panneau avancé.
+- Jeu de vues fixe pour les captures, avec une orbite lente pour repérer les scintillements.
+- Textures de bruit (512²) et de coups de pinceau (1024²) dessinées une fois sur le GPU, environ 7 Mo.
+- **Fichiers** : `controlStore.ts`, `src/render/paint/textures.ts` (nouveau).
+- **Validé si** : mode réaliste identique au pixel près, chargement inchangé.
+
+**Fait, avec deux écarts** : la nouvelle clé `renderStyle` arrive seule chez les utilisateurs existants (pas de migration), et la texture de pinceau est calculée par le processeur en 512² (`src/render/paint/dabs.ts`, ~0,7 Mo avec mipmaps), au premier passage en style peint. La texture de bruit attend une étape qui en ait besoin.
+
+### 1. Tons plats et ombres colorées — le cœur du style
+
+- Dans les matériaux, après le calcul de la lumière : part de soleil reçue → 3 tons, bords cassés par la texture de pinceau.
+- Teintes de soleil et d'ombre par ambiance. Lumière de remplissage à gauche pour que les façades à l'ombre gardent du volume.
+- Bord des ombres portées ondulé au pinceau. La carte d'ombre ne change pas.
+- Lampe des pièces et lueur des fenêtres traitées à part : elles restent chaudes.
+- Étalonnage propre au style : AgX désature, les teintes de Shadeland ne sont pas reprises telles quelles.
+- **Fichiers** : `src/render/paint/toneGlsl.ts` (nouveau), `growMaterial.ts`, `surfaceDetail.ts`, `ambiencePresets.ts`, `ColorGrade.tsx`.
+- **Risques** : bandes sur les surfaces courbes, nuit trop plate, cumul avec l'occlusion ambiante (à alléger ou couper dans ce style).
+- **Point d'arrêt** : si cette étape ne convainc pas, on s'arrête là. Les suivantes ne la sauveront pas.
+
+**Fait** : quatre tons (deux au soleil, deux à l'ombre) dans `toneGlsl.ts`, couleurs tirées de l'ambiance dans `paintLight.ts` plutôt qu'ajoutées aux presets — elles suivent ainsi les réglages personnalisés. Le bord ondulé des ombres est coupé dans les pièces : le décalage dépasse l'épaisseur d'un mur et le soleil entrait dans les coins. Reste pour les étapes suivantes : herbe encore en bruit réaliste (3), arbres (4), ciel (5), lampe des pièces en dégradé (8).
+
+### 2. Pierres, toits, bois
+
+- Palette de lavis par maison, sur la base des teintes existantes (`houseTints.ts`).
+- Grands lavis qui courent sur plusieurs pierres, arête haute crème, pied sombre et humide.
+- Toits : deux ou trois valeurs par pan et la teinte de chaque tuile ; aucun motif dessiné.
+- Bois, volets et pavés sur le même principe.
+- **Fichiers** : `surfaceDetail.ts`, `houseTints.ts`, couleurs des builders.
+
+### 3. Prairie, herbe et fleurs
+
+- Quatre verts ensoleillés et une ombre bleu-vert, choisis selon la pente moyenne sur une grande zone, posés en coups de pinceau dans le sens de la pente.
+- Terre battue et sentiers actuels repeints dans la même palette.
+- Touffes : couleur du sol à la racine, trois tons, tache sombre au pied au lieu d'une ombre.
+- Fleurs par plaques, quelques touffes plus loin du village. Densité selon le niveau de qualité.
+- **Fichiers** : `grass.ts`, `Terrain.tsx`, `GrassTufts.tsx`.
+- **Risque** : l'anneau de touffes plus large avait déjà coûté environ 8 % en 12 × 12.
+
+### 4. Arbres
+
+- Feuillus : 5 ou 6 masses avec du vide entre elles, un ton par feuille, trois familles de vert, côté ombre bleu-vert.
+- Lumière tournée vers la caméra pour qu'aucun arbre ne soit une silhouette noire.
+- Au loin : moins de feuilles mais plus grandes, au lieu des ballons lisses. Bosquets qui partagent leur teinte.
+- Conifères : même traitement (à inventer, Shadeland n'en a pas).
+- Rochers et buissons dans le paysage : en option.
+- **Fichiers** : `treeGeometry.ts`, `Trees.tsx`, `landscape.ts`.
+- **Risque** : recouvrement de feuilles sur téléphone. Le budget de triangles testé est conservé.
+
+### 5. Ciel et lointain
+
+- Dégradé en lavis irréguliers, par ambiance.
+- Cumulus peints une fois dans une texture (2048 × 512, environ 6 Mo), **immobiles**, redessinés au changement d'ambiance.
+- Air par paliers à la place du brouillard lisse : le jaune et le rouge s'effacent d'abord, puis tout pâlit. Le départ se fait derrière le village.
+- **Fichiers** : `SkyDome.tsx`, `src/render/paint/clouds.ts` (nouveau), `fog_fragment` des matériaux.
+
+### 6. Encre
+
+- Essai préalable : numéro d'objet dans le canal alpha de l'image. N8AO conserve ce canal ; à vérifier pour le bloom, les vitres et les captures d'écran. Repli : une cible à deux couleurs.
+- Un numéro par maison et par famille de matière, pas par pierre : sinon les façades virent au noir. Il vient de la même clé que les teintes, pour ne pas ralentir le clic.
+- Trait brun, jamais noir : appuyé côté ombre, effacé côté soleil, plus fin au loin, accroché au monde pour ne pas glisser quand la caméra tourne.
+- Exclus : grille, aperçu de pose, vitres, intérieurs vus de loin.
+- Version téléphone : quatre voisins, sans épaisseur variable.
+- **Fichiers** : `src/components/InkPass.tsx` (nouveau), `VoxelScene.tsx`, `buildVillage.ts` et `growMaterial.ts` (format de sommet, `partDigest`).
+- **Risques** : une texture de profondeur ajoutée après coup casse l'image sur Mac (clé de l'`EffectComposer` à conserver) ; un octet de plus par sommet.
+
+### 7. Finition
+
+- Papier à la place du grain, après le tone mapping, fixe à l'écran.
+- Filtre pinceau, plus fin de près. PC seulement.
+- Bloom et vignettage réduits dans ce style.
+- **Fichiers** : `src/components/PaperGrain.tsx`, `src/components/BrushPass.tsx` (nouveaux).
+
+### 8. Intérieurs, nuit et promenade
+
+- Pièces : mêmes tons plats, palette chaude autour de la lampe.
+- Nuit, couchant, matin, brume : teintes d'ombre et couleur d'encre propres.
+- Promenade : traits et coups de pinceau vérifiés à moins d'un mètre.
+
+### 9. Budget, choix du style et documentation
+
+- Niveaux de `qualityBudget.ts` complétés (tableau ci-dessous), temps de compilation des shaders mesuré à froid.
+- Style par défaut choisi ensemble ; bouton de style visible si les deux restent, sinon retrait de l'ancien.
+- `rendering.md`, `exterior.md`, `AGENTS.md`, crédit et licence MIT de Shadeland si du code est repris.
+
+## Budget visé
+
+| Effet                                 | PC       | Téléphone                        |
+| ------------------------------------- | -------- | -------------------------------- |
+| Tons plats, ombres colorées, palettes | oui      | oui                              |
+| Ciel et air peints, papier            | oui      | oui                              |
+| Fleurs et touffes                     | toutes   | réduites                         |
+| Encre                                 | complète | simple, coupée au dernier niveau |
+| Pinceau                               | oui      | non                              |
+
+Objectif inchangé : 60 images/s, 45 au minimum. Piste de gain à mesurer : la texture de bruit peut remplacer le bruit calculé à chaque pixel. **Aucune mesure sur un vrai téléphone n'existe encore** : il en faut une après l'étape 1 et une après l'étape 6.
+
+## Décisions à prendre
+
+1. **Style** : option à côté du réaliste jusqu'à l'étape 9 (recommandé), ou remplacement direct.
+2. **Encre** : discrète comme Shadeland (recommandé), ou plus marquée, façon bande dessinée.
+3. **Immobile au repos** (recommandé), ou vent et nuages animés, au prix d'un rendu continu et de la batterie.

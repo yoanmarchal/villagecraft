@@ -31,6 +31,8 @@ import { createGround, raycastGround } from '../render/ground';
 import { groundHeight, scatterTrees } from '../render/landscape';
 import { isFlatRelief, reliefBound, reliefFor } from '../render/relief';
 import { requestShadowUpdate } from '../render/shadowRefresh';
+import { paintLight } from '../render/paint/paintLight';
+import { paintUniforms } from '../render/paint/toneGlsl';
 import type { TerrainShape } from '../terrainShape';
 
 // Chargé seulement quand le moniteur est activé (Debug) : hors du bundle initial.
@@ -39,6 +41,10 @@ const Perf = lazy(() => import('r3f-perf').then((module) => ({ default: module.P
 /** Étalonnage appliqué après le tone mapping AgX (voir ColorGrade). */
 const GRADE_CONTRAST = 1.22;
 const GRADE_SATURATION = 1.16;
+/** Style peint : l'occlusion, grise, salit les lavis — elle ne fait plus qu'ancrer les volumes. */
+const PAINTED_AO = 0.4;
+/** Les tons du style peint sont déjà choisis : l'étalonnage les pousse moins. */
+const PAINTED_GRADE = { contrast: 1.16, saturation: 0.98 };
 /** Pierre éclairée qui renvoie sa lumière dans les rues (skyLightColors). */
 const STONE_BOUNCE = '#c9b594';
 
@@ -157,6 +163,7 @@ const selectCamera = (state: ControlState) => ({
 });
 
 const selectPostFx = (state: ControlState) => ({
+  renderStyle: state.renderStyle,
   aoEnabled: state.aoEnabled,
   aoIntensity: state.aoIntensity,
   aoRadius: state.aoRadius,
@@ -223,6 +230,7 @@ export function VoxelScene({
     useControlStore(useShallow(selectSkyFog));
   const { dampingFactor, maxPolarAngle, minDistance, maxDistance } = useControlStore(useShallow(selectCamera));
   const {
+    renderStyle,
     aoEnabled,
     aoIntensity,
     aoRadius,
@@ -240,6 +248,18 @@ export function VoxelScene({
     () => skyLightColors(ambientColor, skyTopColor, groundColor, directionalColor),
     [ambientColor, skyTopColor, groundColor, directionalColor],
   );
+  const painted = renderStyle === 'painted';
+  useLayoutEffect(() => {
+    const { sun, shade } = paintLight({
+      ambientIntensity,
+      ambientColor,
+      directionalIntensity,
+      directionalColor,
+      directionalPosition,
+    });
+    paintUniforms.uPaintSun.value.copy(sun);
+    paintUniforms.uPaintShade.value.copy(shade);
+  }, [ambientIntensity, ambientColor, directionalIntensity, directionalColor, directionalPosition]);
   // Paysage : sans colline partout où la caméra peut orbiter, visible jusqu'au bout du brouillard.
   const flatRadius = maxDistance * scale + 4;
   const landscapeReach = Math.max(fogFar * scale, flatRadius + 20);
@@ -450,6 +470,7 @@ export function VoxelScene({
         gridDepth={gridDepth}
         wear={wear}
         tufts={quality.tufts}
+        painted={painted}
       />
       <Trees
         gridSize={Math.max(gridWidth, gridDepth)}
@@ -457,6 +478,7 @@ export function VoxelScene({
         reach={landscapeReach}
         relief={shownRelief}
         shadowHalf={shadowHalf}
+        painted={painted}
       />
       <GridLines width={gridWidth} depth={gridDepth} relief={shownRelief} />
       {walkWorld ? <WalkControls world={walkWorld} /> : <CameraFloor heightAt={cameraFloor} />}
@@ -514,7 +536,11 @@ export function VoxelScene({
       <EffectComposer key={showAo ? 'ao' : 'plain'}>
         {/* Occlusion ambiante en premier : elle doit assombrir la scène avant
             que bloom/vignette ne s'appliquent. */}
-        {showAo && AmbientOcclusion ? <AmbientOcclusion intensity={aoIntensity} radius={aoRadius} /> : <></>}
+        {showAo && AmbientOcclusion ? (
+          <AmbientOcclusion intensity={painted ? aoIntensity * PAINTED_AO : aoIntensity} radius={aoRadius} />
+        ) : (
+          <></>
+        )}
         {bloomEnabled ? (
           <Bloom
             mipmapBlur
@@ -530,7 +556,11 @@ export function VoxelScene({
             l'étalonnage et la finition. Le grain passe après : ajouté avant,
             en HDR, il ressortait en points blancs dans les ombres de nuit. */}
         <ToneMapping mode={ToneMappingMode.AGX} />
-        <ColorGrade contrast={GRADE_CONTRAST} saturation={GRADE_SATURATION} night={nightAmount(skyTopColor)} />
+        <ColorGrade
+          contrast={painted ? PAINTED_GRADE.contrast : GRADE_CONTRAST}
+          saturation={painted ? PAINTED_GRADE.saturation : GRADE_SATURATION}
+          night={nightAmount(skyTopColor)}
+        />
         {noiseOpacity > 0 ? <Noise opacity={noiseOpacity} /> : <></>}
         <Vignette eskil={false} offset={vignetteOffset} darkness={vignetteDarkness} />
       </EffectComposer>

@@ -26,6 +26,7 @@ import * as THREE from 'three';
 import { createReliefUniforms, type ReliefUniforms } from './reliefUniforms';
 import { FLOOR_T } from './geometryCache';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';
+import { injectPaint } from './paint/toneGlsl';
 import {
   DETAIL_ALBEDO_APPLY,
   DETAIL_FRAGMENT_DECLARATIONS,
@@ -211,16 +212,21 @@ ${DETAIL_NORMAL_APPLY}`,
     );
 }
 
-function injectGrow(shader: THREE.WebGLProgramParametersWithUniforms, initialTime: number): void {
+interface GrowUniforms {
+  uTime: { value: number };
+  uEnabled: { value: number };
+}
+
+function injectGrow(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: GrowUniforms): void {
   // `uTime` par défaut à 0 ferait calculer `growAge` comme 0 pour TOUTES les
   // cellules (même déjà posées depuis longtemps) le temps qu'`updateGrowTime`
   // tourne au prochain frame — un flash d'un frame où tout le groupe se
   // redessine "juste apparu". Ça se voit à chaque recompilation de shader,
   // donc à chaque rebuild de matériau (ex: on drag un slider qui régénère la
   // géométrie en continu). On amorce donc `uTime` à l'heure réelle de
-  // création du matériau plutôt qu'à 0.
-  shader.uniforms.uTime = { value: initialTime };
-  shader.uniforms.uEnabled = { value: 1 };
+  // création du matériau plutôt qu'à 0 — et on garde les mêmes objets d'une
+  // compilation à l'autre (changement de style) : l'heure y est déjà à jour.
+  Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `${GROW_DECLARATIONS}\n#include <common>`)
     .replace('#include <project_vertex>', `${GROW_APPLY}\n#include <project_vertex>`);
@@ -252,7 +258,7 @@ export function createGrowMaterialSet(
   params: THREE.MeshStandardMaterialParameters,
   { detail = false, masonry = false, relief = createReliefUniforms() }: GrowMaterialOptions = {},
 ): GrowMaterialSet {
-  const initialTime = performance.now() / 1000;
+  const growUniforms: GrowUniforms = { uTime: { value: performance.now() / 1000 }, uEnabled: { value: 1 } };
   // Objet uniform créé ici et non à la compilation : une mise à jour avant
   // la première compilation du shader n'est ainsi jamais perdue.
   const interiorLight = { value: new THREE.Color(0, 0, 0) };
@@ -266,9 +272,12 @@ export function createGrowMaterialSet(
     material.defines = { ...material.defines, VC_MASONRY: '', VC_EXTERIOR_SUPPORT: EXTERIOR_SUPPORT_GLSL };
   }
   material.onBeforeCompile = (shader) => {
-    injectGrow(shader, initialTime);
+    injectGrow(shader, growUniforms);
     injectInterior(shader, interiorLight);
-    if (detail) injectDetail(shader, relief);
+    if (detail) {
+      injectDetail(shader, relief);
+      injectPaint(shader, material);
+    }
     material.userData.shader = shader;
   };
 
@@ -277,7 +286,7 @@ export function createGrowMaterialSet(
   // finale pendant que le bloc lui-même grandit encore.
   const depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depthMaterial.onBeforeCompile = (shader) => {
-    injectGrow(shader, initialTime);
+    injectGrow(shader, growUniforms);
     depthMaterial.userData.shader = shader;
   };
 

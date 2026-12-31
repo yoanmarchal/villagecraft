@@ -89,6 +89,15 @@ export const DETAIL_FRAGMENT_DECLARATIONS = `
  */
 export const DETAIL_ALBEDO_APPLY = `
   {
+    #ifdef VC_PAINTED
+    // Style peint (paint/toneGlsl.ts) : des lavis francs au lieu du bruit, et pas de grain.
+    float detailStain = 0.5 + 0.4 * vcDab.w;
+    vcDetailBlotch = 0.44 + 0.2 * vcDab.z;
+    vcDetailGrain = 0.0;
+    // Déplacée de plus que l'épaisseur d'un mur, l'ombre laisserait le soleil entrer dans les coins.
+    vcRagged = 1.0 - step(0.5, vInteriorMode);
+    diffuseColor.rgb *= 1.0 + 0.05 * vcDab.z + 0.03 * vcDab.y;
+    #else
     // Le grain fin scintille de loin (fréquence > pixel) : il s'efface avec la distance.
     float detailNear = 1.0 - smoothstep(5.0, 16.0, length(vViewPosition));
     vcDetailBlotch = vcFbm(vDetailPos * 2.3);
@@ -100,6 +109,7 @@ export const DETAIL_ALBEDO_APPLY = `
       + (vcDetailGrain - 0.5 * detailNear) * 0.10
       + (detailStain - 0.5) * 0.16;
     diffuseColor.rgb *= detailTone;
+    #endif
     // Dérive de teinte à grande échelle : zones un peu plus chaudes ou plus froides.
     diffuseColor.rgb *= mix(vec3(1.035, 1.0, 0.955), vec3(0.965, 1.0, 1.04), detailStain);
 

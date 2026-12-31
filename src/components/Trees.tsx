@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { scatterTrees, treeScale, type TreeInstance, type TreeKind } from '../render/landscape';
 import type { Relief } from '../render/relief';
 import { injectWorldDetail } from '../render/surfaceDetail';
+import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 import { TREE_LOD_DISTANCES, treeShapes, type TreeShapes } from '../render/treeGeometry';
 
 interface TreesProps {
@@ -26,6 +27,8 @@ interface TreesProps {
   relief: Relief;
   /** Demi-côté couvert par la carte d'ombre : plus loin, un arbre n'en porte pas. */
   shadowHalf: number;
+  /** Style peint (paint/toneGlsl.ts). */
+  painted: boolean;
 }
 
 const FOLIAGE_ALBEDO = `
@@ -171,7 +174,7 @@ function TreeGroup({ kind, trees, shapes, material, shadowMaterial, shadowHalf }
   );
 }
 
-export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf }: TreesProps) {
+export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted }: TreesProps) {
   const trees = useMemo(() => scatterTrees(gridSize, flatRadius, reach, relief), [gridSize, flatRadius, reach, relief]);
 
   const [assets] = useState(() => {
@@ -186,12 +189,14 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf }: Trees
       // … avec la même normale (celle du houppier) : three la retourne au dos.
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
-        '#include <normal_fragment_begin>\n  normal = normalize(vNormal);',
+        '#include <normal_fragment_begin>\n  normal = normalize(vNormal);\n  nonPerturbedNormal = normal;',
       );
+      injectPaint(shader, material);
     };
     const shadowMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     return { material, shadowMaterial, broadleaf: treeShapes('broadleaf'), conifer: treeShapes('conifer') };
   });
+  useLayoutEffect(() => setPainted(assets.material, painted), [assets, painted]);
   useEffect(
     () => () => {
       assets.material.dispose();

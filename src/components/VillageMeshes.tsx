@@ -23,6 +23,7 @@ import {
 import { matKey, type MaterialSpec } from '../render/parts';
 import { pickRenderSettings } from '../render/renderSettings';
 import type { Relief } from '../render/relief';
+import { setPainted } from '../render/paint/toneGlsl';
 import { requestShadowUpdate, takeShadowUpdate } from '../render/shadowRefresh';
 import {
   createReliefUniforms,
@@ -92,9 +93,11 @@ interface VillageMeshesProps {
   onColliders?: (colliders: Float32Array | null) => void;
 }
 
+/** Patine procédurale partout sauf sur le verre et les pièces lumineuses. */
+const hasSurfaceDetail = (mat: MaterialSpec) => !mat.transparent && !mat.glow;
+
 function createMaterialSet(mat: MaterialSpec, relief: ReliefUniforms): GrowMaterialSet {
-  // Patine procédurale partout sauf sur le verre et les pièces lumineuses.
-  const detail = !mat.transparent && !mat.glow;
+  const detail = hasSurfaceDetail(mat);
   return createGrowMaterialSet(
     {
       vertexColors: true,
@@ -127,6 +130,7 @@ export function VillageMeshes({
   const blockTransitionEnabled = useControlStore((state) => state.blockTransitionEnabled);
   const windowGlow = useControlStore((state) => state.windowGlow);
   const interiorFill = useControlStore((state) => state.interiorFill);
+  const painted = useControlStore((state) => state.renderStyle === 'painted');
   const invalidate = useThree((state) => state.invalidate);
 
   // Construction dans un Web Worker (villageBuild.ts) : l'interface ne fige
@@ -227,6 +231,15 @@ export function VillageMeshes({
     }
     setMaterials(next);
   }
+
+  // Style de rendu : les vitres et les pièces lumineuses gardent le leur.
+  useLayoutEffect(() => {
+    for (const { mat } of groups) {
+      const set = materials.get(matKey(mat));
+      if (set && hasSurfaceDetail(mat)) setPainted(set.material, painted);
+    }
+    invalidate();
+  }, [groups, materials, painted, invalidate]);
 
   // Libère les matériaux qui ne servent plus (et tous au démontage).
   useEffect(() => {

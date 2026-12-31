@@ -13,6 +13,7 @@ import { GRASS_ALBEDO, scatterTufts, TUFT_FADE, TUFT_HEIGHT, tuftsInSight, WEAR_
 import type { Relief } from '../render/relief';
 import type { WearUniforms } from '../render/wearUniforms';
 import { injectWorldDetail } from '../render/surfaceDetail';
+import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 
 interface GrassTuftsProps {
   gridWidth: number;
@@ -23,6 +24,7 @@ interface GrassTuftsProps {
   roughness: number;
   /** Carte d'usure, partagée avec le terrain (Terrain.tsx). */
   wearUniforms: WearUniforms;
+  painted: boolean;
 }
 
 const BLADES = 7;
@@ -88,6 +90,7 @@ export function GrassTufts({
   grassColor,
   roughness,
   wearUniforms,
+  painted,
 }: GrassTuftsProps) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((state) => state.invalidate);
@@ -117,6 +120,7 @@ export function GrassTufts({
             transformed *= (1.0 - smoothstep(0.35, 0.75, tuftWear)) * (1.0 - tuftFar);
           }`,
       );
+      injectPaint(shader, blades);
     };
     return { geometry: tuftGeometry(), material: blades };
   });
@@ -127,6 +131,8 @@ export function GrassTufts({
     },
     [geometry, material],
   );
+
+  useLayoutEffect(() => setPainted(material, painted), [material, painted]);
 
   useLayoutEffect(() => {
     const mesh = ref.current;

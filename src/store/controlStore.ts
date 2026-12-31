@@ -60,7 +60,11 @@ export interface WalkState {
   walkFov: number;
 }
 
+/** `painted` : tons plats et ombres colorées (render/paint/). */
+export type RenderStyle = 'realistic' | 'painted';
+
 export interface PostFxState {
+  renderStyle: RenderStyle;
   aoEnabled: boolean;
   aoIntensity: number;
   aoRadius: number;
@@ -185,6 +189,8 @@ const DEFAULT_STATE: GridState &
   walkInvertY: false,
   walkFov: 70,
 
+  // Nouvelle clé : elle arrive seule elle aussi.
+  renderStyle: 'realistic',
   aoEnabled: true,
   aoIntensity: 4,
   aoRadius: 1,
