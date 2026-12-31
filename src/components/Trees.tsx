@@ -16,7 +16,8 @@ import { scatterTrees, treeScale, type TreeInstance, type TreeKind } from '../re
 import type { Relief } from '../render/relief';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
-import { TREE_LOD_DISTANCES, treeShapes, type TreeShapes } from '../render/treeGeometry';
+import { PAINTED_FOLIAGE_ALBEDO } from '../render/paint/foliageGlsl';
+import { paintedBroadleafMiddle, TREE_LOD_DISTANCES, treeShapes, type TreeShapes } from '../render/treeGeometry';
 
 interface TreesProps {
   gridSize: number;
@@ -32,12 +33,16 @@ interface TreesProps {
 }
 
 const FOLIAGE_ALBEDO = `
+  #ifdef VC_PAINTED
+  ${PAINTED_FOLIAGE_ALBEDO}
+  #else
   {
     float leafMottle = vcFbm(vDetailPos * 3.1);
     float leafGrain = vcNoise(vDetailPos * 21.0) * (1.0 - smoothstep(6.0, 24.0, length(vViewPosition)));
     diffuseColor.rgb *= 0.74 + 0.6 * leafMottle + 0.16 * leafGrain;
     vcDetailHeight = leafMottle * 0.09 + leafGrain * 0.02;
   }
+  #endif
 `;
 
 /** Déplacement de la caméra (unités) au bout duquel on refait la répartition des niveaux. */
@@ -197,6 +202,18 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
     return { material, shadowMaterial, broadleaf: treeShapes('broadleaf'), conifer: treeShapes('conifer') };
   });
   useLayoutEffect(() => setPainted(assets.material, painted), [assets, painted]);
+  // Mi-distance : de grandes feuilles en style peint, construites la première fois qu'il sert.
+  const paintedShapes = useMemo((): Record<TreeKind, TreeShapes> => {
+    if (!painted) return assets;
+    const { levels, shadow } = assets.broadleaf;
+    return { conifer: assets.conifer, broadleaf: { levels: [levels[0], paintedBroadleafMiddle(), levels[2]], shadow } };
+  }, [assets, painted]);
+  useEffect(
+    () => () => {
+      if (paintedShapes !== assets) paintedShapes.broadleaf.levels[1].dispose();
+    },
+    [assets, paintedShapes],
+  );
   useEffect(
     () => () => {
       assets.material.dispose();
@@ -211,10 +228,11 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
     <>
       {(['broadleaf', 'conifer'] as const).map((kind) => (
         <TreeGroup
-          key={kind}
+          // Remonté au changement de style : ses niveaux changent de géométrie.
+          key={`${kind}-${painted}`}
           kind={kind}
           trees={trees}
-          shapes={assets[kind]}
+          shapes={paintedShapes[kind]}
           material={assets.material}
           shadowMaterial={assets.shadowMaterial}
           shadowHalf={shadowHalf}

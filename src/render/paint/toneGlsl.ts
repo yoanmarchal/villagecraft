@@ -32,6 +32,10 @@ const DECLARATIONS = `
   float vcRagged;
   // Clarté du second ton au soleil (surface qui s'en détourne).
   float vcMidTone;
+  // Déchirure des bords entre tons, soleil tourné vers le spectateur, teinte propre de l'ombre.
+  float vcEdgeAmount;
+  float vcSunBend;
+  vec3 vcShadeHue;
 
   // Projection oblique : aucune face droite n'y dégénère, et pas de couture entre faces.
   vec2 vcDabUv(vec3 p) {
@@ -42,6 +46,9 @@ const DECLARATIONS = `
 const START = `
   vcRagged = 1.0;
   vcMidTone = 0.76;
+  vcEdgeAmount = 1.0;
+  vcSunBend = 0.0;
+  vcShadeHue = vec3(1.0);
   vcDab = vec4(texture2D(uDabs, vcDabUv(vDetailPos) * 0.55).rg, texture2D(uDabs, vcDabUv(vDetailPos) * 0.13 + 0.37).rg) * 2.0 - 1.0;
 `;
 
@@ -62,20 +69,20 @@ const SHADOW_SHIFT = `
 const TONES = `
   #if NUM_DIR_LIGHTS > 0
   {
-    vec3 paintSunDirection = directionalLights[ 0 ].direction;
+    vec3 paintSunDirection = normalize(mix(directionalLights[ 0 ].direction, vec3(-0.25, 0.45, 0.86), vcSunBend));
     // Après la boucle de three, directLight porte encore la couleur du soleil × l'ombre portée.
     float paintCast = directLight.color.g / max(directionalLights[ 0 ].color.g, 1e-4);
     float paintFacing = dot(nonPerturbedNormal, paintSunDirection);
     // De loin, les touches fines ne feraient que moucheter : seules les larges restent.
     float paintNear = 1.0 - smoothstep(6.0, 20.0, length(vViewPosition));
-    float paintEdge = vcDab.x * 0.07 * paintNear + vcDab.z * 0.09;
+    float paintEdge = (vcDab.x * 0.07 * paintNear + vcDab.z * 0.09) * vcEdgeAmount;
     float paintLit = smoothstep(0.12, 0.88, paintCast) * smoothstep(0.0, 0.07, paintFacing + paintEdge * 0.35);
     float paintLight = smoothstep(0.34, 0.4, paintFacing + paintEdge);
     // À l'ombre, une lumière d'appoint venue de la gauche de l'image garde leur volume aux façades.
     float paintFill = dot(nonPerturbedNormal, vec3(-0.68, 0.49, 0.54));
     float paintOpen = smoothstep(0.24, 0.32, paintFill + paintEdge);
     vec3 paintSunny = uPaintSun * mix(vcMidTone, 1.0, paintLight);
-    vec3 paintShady = uPaintShade * mix(vec3(0.74, 0.76, 0.84), vec3(1.0), paintOpen);
+    vec3 paintShady = uPaintShade * vcShadeHue * mix(vec3(0.74, 0.76, 0.84), vec3(1.0), paintOpen);
     reflectedLight.directDiffuse = diffuseColor.rgb * mix(paintShady, paintSunny, paintLit);
     reflectedLight.indirectDiffuse = vec3(0.0);
     reflectedLight.directSpecular = vec3(0.0);

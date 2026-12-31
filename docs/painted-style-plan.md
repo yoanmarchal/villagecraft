@@ -97,6 +97,8 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - **Fichiers** : `treeGeometry.ts`, `Trees.tsx`, `landscape.ts`.
 - **Risque** : recouvrement de feuilles sur téléphone. Le budget de triangles testé est conservé.
 
+**Fait** (`foliageGlsl.ts`, `paintedBroadleafMiddle()`) : un ton par feuille, trois familles de vert par bosquet, ombre bleu-vert, soleil un peu tourné vers la caméra ; à mi-distance, de grandes feuilles remplacent les masses lisses dans le même budget de triangles. Au plus loin, les silhouettes simples restent : la brume les couvre. Rochers et buissons : non faits (option).
+
 ### 5. Ciel et lointain
 
 - Dégradé en lavis irréguliers, par ambiance.

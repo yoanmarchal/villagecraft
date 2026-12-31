@@ -288,6 +288,51 @@ function coniferNear(): THREE.BufferGeometry {
   return withFoliage(volume, foliage);
 }
 
+/**
+ * Feuillu à mi-distance dans le style peint : de grandes touches autour d'un
+ * cœur sombre, plutôt que des masses lisses. Même budget que ces masses.
+ */
+export function paintedBroadleafMiddle(): THREE.BufferGeometry {
+  const volume = solid([trunkOf('broadleaf', 4), ...blobs(0, 0.86, BLOBS.length, 0.62)]);
+  const foliage = new Foliage();
+  const centre = new THREE.Vector3(0, 1.7, 0);
+  const out = new THREE.Vector3();
+  const base = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  BLOBS.forEach(([bx, by, bz, radius], b) => {
+    const sprigs = Math.round(140 * radius * radius);
+    for (let i = 0; i < sprigs; i += 1) {
+      const v = 1 - (2 * (i + 0.5)) / sprigs;
+      const ring = Math.sqrt(1 - v * v);
+      const turn = i * 2.39996 + b;
+      out.set(Math.cos(turn) * ring, v, Math.sin(turn) * ring);
+      const reach = radius * (0.88 + 0.2 * hash(i, b, 1));
+      base.set(bx + out.x * reach, by + out.y * reach * BLOB_FLAT, bz + out.z * reach);
+      normal.copy(base).sub(centre).normalize().lerp(out, 0.5).normalize();
+      const a = hash(i, b, 2) * Math.PI * 2;
+      across.set(Math.cos(a), hash(i, b, 5) - 0.7, Math.sin(a)).normalize();
+      along.copy(across).addScaledVector(out, 0.35).normalize();
+      across.crossVectors(along, normal).normalize();
+      const length = 0.27 + 0.13 * hash(i, b, 9);
+      const tone = canopyShade(base.y) * (0.85 + 0.4 * hash(i, b, 13));
+      const at = (t: number, w: number) =>
+        base
+          .clone()
+          .addScaledVector(along, length * t)
+          .addScaledVector(across, length * w);
+      foliage.fan([at(-0.5, 0), at(0, 0.36), at(0.5, 0), at(0, -0.36)], normal, BROADLEAF_COLOR, [
+        tone,
+        tone,
+        tone,
+        tone,
+      ]);
+    }
+  });
+  return withFoliage(volume, foliage);
+}
+
 export function treeShapes(kind: TreeKind): TreeShapes {
   if (kind === 'broadleaf') {
     return {

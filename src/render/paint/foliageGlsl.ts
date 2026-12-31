@@ -1,0 +1,26 @@
+/**
+ * Feuillage du style peint : un ton par feuille (sa normale est celle de toute
+ * la feuille, donc le bord d'un ton suit le bord des feuilles), une famille de
+ * vert par bosquet et une ombre bleu-vert. La lumière est un peu tournée vers
+ * le spectateur : à contre-jour, un arbre reste un volume, pas une silhouette.
+ */
+export const PAINTED_FOLIAGE_ALBEDO = `
+  {
+    float leaf = step(diffuseColor.r, diffuseColor.g); // le tronc est brun
+    // Ombre propre du houppier (couleurs par sommet) ramenée à quelques valeurs.
+    float leafLight = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    float leafStep = log2(leafLight) * 1.7;
+    float leafFlat = exp2((floor(leafStep) + smoothstep(0.35, 0.65, fract(leafStep))) / 1.7);
+    diffuseColor.rgb *= mix(1.0, leafFlat / leafLight, 0.8);
+
+    float grove = vcNoise(vec3(vDetailPos.x, 0.0, vDetailPos.z) * 0.07 + 2.6);
+    vec3 leafHue = mix(vec3(1.0, 1.12, 0.95), vec3(1.75, 1.45, 0.95), smoothstep(0.4, 0.52, grove));
+    leafHue = mix(leafHue, vec3(1.45, 1.5, 1.6), smoothstep(0.64, 0.74, grove));
+    diffuseColor.rgb *= mix(vec3(1.15), leafHue, leaf) * (1.0 + 0.07 * vcDab.x);
+
+    vcEdgeAmount = 0.35;
+    vcSunBend = 0.4;
+    vcShadeHue = mix(vec3(1.0), vec3(0.88, 1.12, 1.08), leaf);
+    vcDetailHeight = 0.0;
+  }
+`;
