@@ -84,8 +84,6 @@ const QUOIN_LONG = 0.18;
 const QUOIN_SHORT = 0.1;
 /** Saillie des chaînages : en avant du parement (pierres saillantes de 2,4 cm au plus). */
 const QUOIN_PROTRUSION = 0.034;
-/** En deçà, une jonction arrondie n'est qu'une entaille : pas de chaînage. */
-const GROOVE_MIN_RADIUS = 0.05;
 
 /** Une pierre de chaînage : coin, hauteur (repère cellule) et sa forme. */
 export interface QuoinStone {
@@ -107,8 +105,8 @@ interface QuoinCorner {
  * Coins chaînés d'une cellule de mur : angles saillants du bâtiment (aucune
  * voisine de côté) vifs ou presque (rayon < `SHARP_CORNER_RADIUS`) — pas les
  * jonctions d'une façade droite, où ils redessinaient la grille des cases,
- * ni les angles rentrants. Un coin vraiment arrondi n'a pas de chaînage : ni
- * sur l'arc, ni au fond des gorges. Les tours n'en ont pas.
+ * ni les angles rentrants. Un coin vraiment arrondi n'a pas de chaînage.
+ * Les tours n'en ont pas.
  */
 function quoinCorners(ctx: CellContext): QuoinCorner[] {
   const { cell, lookup, isIsolated, radii } = ctx;
@@ -116,15 +114,9 @@ function quoinCorners(ctx: CellContext): QuoinCorner[] {
   const has = (dx: number, dz: number) => hasOccupiedCell(lookup, cell.x + dx, cell.y, cell.z + dz);
   const corners: QuoinCorner[] = [];
   for (const { dx, dz, corner } of CELL_CORNERS) {
-    const sideX = has(dx, 0);
-    const sideZ = has(0, dz);
-    const radius = radii[corner];
     // Coin vraiment arrondi : pas de pierres d'angle (en deçà, l'angle passe pour vif).
-    if (radius >= SHARP_CORNER_RADIUS) continue;
-    const convex = !sideX && !sideZ;
-    // Gorge d'une jonction arrondie : pas de chaînage non plus.
-    const groove = sideX !== sideZ && !has(dx, dz) && radius > GROOVE_MIN_RADIUS;
-    if (!convex || groove) continue;
+    if (radii[corner] >= SHARP_CORNER_RADIUS) continue;
+    if (has(dx, 0) || has(0, dz)) continue;
     corners.push({ dx, dz });
   }
   return corners;

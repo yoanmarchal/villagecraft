@@ -11,6 +11,7 @@ import { BlockType } from '../types';
 import {
   getCell,
   getCornerRadii,
+  getHollowShape,
   getRidgeAxis,
   getRoundedRectContourPoints,
   isHollowType,
@@ -34,7 +35,6 @@ const SETTINGS: RenderSettings = {
   spireH: 1.1,
   isolatedWallRadius: 0.22,
   connectedWallExposedRadius: 0.1,
-  connectedWallInteriorRadius: 0.0,
 };
 
 /** Un petit village couvrant tous les types : murs, fenêtres, toits, tour, arche. */
@@ -768,22 +768,24 @@ describe('interior light', () => {
   });
 });
 
-describe('rounded junctions (interior corner roundness)', () => {
+describe('rounded junctions (tower against a house on an arch)', () => {
   it('keeps every room part inside its cell’s rounded contour: nothing pokes into the groove', () => {
-    // Un bloc 2 × 2 sur deux niveaux avec une aile : jonctions sur façade droite,
-    // coins au cœur du bloc, angle rentrant.
+    // La tour (2, 3) garde en haut le rayon de sa base, libre de ce côté : la maison
+    // posée sur l'arche (3, 3) l'accole aux étages, et la façade y fait une gorge.
     for (const radius of [0.3, 0.5]) {
-      const settings = { ...SETTINGS, connectedWallInteriorRadius: radius };
+      const settings = { ...SETTINGS, isolatedWallRadius: radius };
       const grid = new VillageGrid(7, 10, 7);
       for (const [x, z] of [
-        [2, 2],
-        [3, 2],
         [2, 3],
-        [3, 3],
         [4, 3],
       ])
-        for (let y = 0; y < 3; y += 1) grid.addBlock(x, y, z);
+        for (let y = 0; y < 4; y += 1) grid.addBlock(x, y, z);
+      for (const y of [1, 2, 3]) grid.addBlock(3, y, 3);
+      for (const y of [4, 5]) grid.addBlock(2, y, 3);
       const lookup = makeCellLookup(grid.getOccupiedCells());
+      const tower = getCell(lookup, 2, 2, 3)!;
+      expect(getHollowShape(lookup, tower).sides.right).toBe('open');
+      expect(getCornerRadii(lookup, tower, settings).frontRight).toBe(radius);
       const contours = new Map<string, Point[]>();
       let checked = 0;
       for (const { geometry } of build(grid, settings)) {

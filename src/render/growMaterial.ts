@@ -103,7 +103,7 @@ const CAVITY_HALF_HEIGHT = (0.5 - FLOOR_T + 0.005).toFixed(3);
  * de la cavité regardent l'axe (valeur négative) ; tableaux des ouvertures et
  * bords de trémie en sont bien plus près. L'ancien test — distance à l'axe
  * le long de la normale, < 0,5 − WALL_T — prenait pour la pièce le fond des
- * gorges des jonctions arrondies (« interior corner roundness ») : enduit et
+ * gorges d'une tour accolée en hauteur (voir `innerSectionXZ`) : enduit et
  * lumière de la lampe derrière les pierres, une bande jaune sur la façade.
  */
 export const EXTERIOR_SUPPORT = 0.45;

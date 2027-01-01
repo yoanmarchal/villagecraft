@@ -137,7 +137,7 @@ describe('hollowShellGeo', () => {
     expect(hits(sheet, [-0.25, 1, -0.25], [0, -1, 0])).toEqual([0.99, 1]);
   });
 
-  describe('jonction arrondie (« interior corner roundness »)', () => {
+  describe('jonction arrondie (tour accolée en hauteur à une maison sur arche)', () => {
     const radiiOf = (corners: Partial<CornerRadii>): CornerRadii => {
       const r = { ...SQUARE, ...corners };
       const values = [r.backLeft, r.backRight, r.frontLeft, r.frontRight];

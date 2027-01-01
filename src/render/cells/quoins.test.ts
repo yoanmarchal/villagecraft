@@ -46,13 +46,7 @@ function localBox(p: Part): THREE.Box3 {
 }
 
 /** Construit des colonnes de murs, angles saillants vifs par défaut. */
-function build(
-  columns: Array<[number, number]>,
-  levels: number,
-  interiorRadius = 0,
-  relief?: number,
-  exposedRadius = 0,
-) {
+function build(columns: Array<[number, number]>, levels: number, relief?: number, exposedRadius = 0) {
   quoins.clear();
   facing.clear();
   contexts.clear();
@@ -60,7 +54,6 @@ function build(
   for (const [x, z] of columns) for (let y = 0; y < levels; y += 1) grid.addBlock(x, y, z);
   const settings = {
     ...pickRenderSettings(useControlStore.getState()),
-    connectedWallInteriorRadius: interiorRadius,
     connectedWallExposedRadius: exposedRadius,
   };
   buildVillage(
@@ -127,20 +120,16 @@ describe('quoins', () => {
     expect(column(houses.at(5, 0, 4), -1, -1)).toEqual([]);
   });
 
-  it('puts no quoin on a rounded corner, salient or groove', () => {
+  it('puts no quoin on a rounded corner', () => {
     const pair: Array<[number, number]> = [
       [3, 4],
       [4, 4],
     ];
-    // Gorge arrondie entre (3, 4) et (4, 4) : plus de chaînage de part et d'autre.
-    const groove = build(pair, 3, 0.3);
-    expect(column(groove.at(3, 0, 4), 1, 1)).toEqual([]);
-    expect(column(groove.at(4, 0, 4), -1, 1)).toEqual([]);
     // Angles saillants à peine arrondis (réglage par défaut) : la harpe reste.
-    expect(column(build(pair, 3, 0, undefined, 0.1).at(3, 0, 4), -1, 1).length).toBe(4);
+    expect(column(build(pair, 3, undefined, 0.1).at(3, 0, 4), -1, 1).length).toBe(4);
     // Vraiment arrondis : plus aucun chaînage.
     for (const radius of [0.2, 0.3]) {
-      const rounded = build(pair, 3, 0, undefined, radius);
+      const rounded = build(pair, 3, undefined, radius);
       for (const [x, z] of pair) for (const y of [0, 1, 2]) expect(rounded.at(x, y, z)).toEqual([]);
     }
   });
@@ -178,7 +167,6 @@ describe('quoins', () => {
         [7, 7],
       ],
       3,
-      0,
       1.6,
     );
     let plinths = 0;

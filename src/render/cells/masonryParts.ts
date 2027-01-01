@@ -286,8 +286,8 @@ export function masonryParts(
     // Étendue de la face en abscisse déroulée : jusqu'au bord de la cellule,
     // ou jusqu'à la diagonale du coin arrondi (l'autre moitié de l'arc
     // revient à la face voisine) — tout l'arc si la face voisine n'a pas de
-    // parement, parce qu'une case est bâtie devant : c'est la gorge d'une
-    // jonction arrondie (« interior corner roundness »), qui restait nue au fond.
+    // parement, parce qu'une case est bâtie devant : c'est la gorge entre
+    // une tour et la maison sur arche accolée en hauteur, qui restait nue au fond.
     const [radiusNeg, radiusPos] = getFaceCorners(face, radii, 'numeric');
     const rounded = (r: number) => r > 0.001;
     const [sideNeg, sidePos] = ADJACENT_FACES[face];

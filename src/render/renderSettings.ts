@@ -32,6 +32,5 @@ export function pickRenderSettings(state: RenderSettings): RenderSettings {
 
     isolatedWallRadius: state.isolatedWallRadius,
     connectedWallExposedRadius: state.connectedWallExposedRadius,
-    connectedWallInteriorRadius: state.connectedWallInteriorRadius,
   };
 }

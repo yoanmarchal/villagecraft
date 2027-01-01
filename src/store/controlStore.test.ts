@@ -76,6 +76,12 @@ describe('migrateControlState (v6 → v7)', () => {
   });
 });
 
+describe('migrateControlState (v7 → v8)', () => {
+  it('oublie l’arrondi des jonctions, qui n’est plus un réglage', () => {
+    expect(migrateControlState({ connectedWallInteriorRadius: 0.3, towerR: 0.4 }, 7)).toEqual({ towerR: 0.4 });
+  });
+});
+
 describe('migrateControlState (v2 → v3)', () => {
   it("remplace l'éclairage resté au défaut v2, tableaux compris", () => {
     const migrated = migrateControlState(
