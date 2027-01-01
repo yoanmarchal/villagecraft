@@ -145,10 +145,20 @@ export const villagecraftApi = {
     await settled();
   },
 
-  /** Génère un village (graine fixe : même village à chaque fois), à la taille donnée ou à la taille courante. */
-  async generate({ seed, size }: { seed?: number; size?: number } = {}): Promise<void> {
+  /** Fait passer une rivière dans le village (son lit emporte ce qui y est bâti), ou la retire. */
+  async setRiver(river: boolean): Promise<void> {
+    useGridControllerStore.getState().setRiver(river);
+    await settled();
+  },
+
+  /**
+   * Génère un village (graine fixe : même village à chaque fois), à la taille
+   * donnée ou à la taille courante ; `river` : avec ou sans rivière, sinon comme le village courant.
+   */
+  async generate({ seed, size, river }: { seed?: number; size?: number; river?: boolean } = {}): Promise<void> {
     if (size !== undefined) await resize(size);
     const g = grid();
+    if (river !== undefined) g.setRiver(river);
     g.generateTerrain(g.width, seed);
     commit();
     await settled();

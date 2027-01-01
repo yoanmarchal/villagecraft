@@ -95,6 +95,13 @@ export const GenerateIcon = () => (
   </Icon>
 );
 
+/** Rivière : trois vagues. */
+export const RiverIcon = () => (
+  <Icon>
+    <path d="M3 7c3-2.5 6 2.5 9 0s6-2.5 9 0M3 12.5c3-2.5 6 2.5 9 0s6-2.5 9 0M3 18c3-2.5 6 2.5 9 0s6-2.5 9 0" />
+  </Icon>
+);
+
 export const ClearIcon = () => (
   <Icon>
     <path d="M4 7h16M10 11v6M14 11v6" />

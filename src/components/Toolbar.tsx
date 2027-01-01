@@ -24,6 +24,7 @@ import {
   PaintIcon,
   RaiseIcon,
   RedoIcon,
+  RiverIcon,
   ShareIcon,
   UndoIcon,
   WalkIcon,
@@ -228,8 +229,14 @@ export function Toolbar() {
   const toolMode = useUiStore((state) => state.toolMode);
   const walking = useUiStore((state) => state.viewMode === 'walk');
   const toast = useUiStore((state) => state.toast);
-  const { canUndo, canRedo, isGenerating } = useGridControllerStore(
-    useShallow((state) => ({ canUndo: state.canUndo, canRedo: state.canRedo, isGenerating: state.isGenerating })),
+  const { canUndo, canRedo, isGenerating, river } = useGridControllerStore(
+    useShallow((state) => ({
+      canUndo: state.canUndo,
+      canRedo: state.canRedo,
+      isGenerating: state.isGenerating,
+      // La grille mute sur place ; chaque mutation validée (`commit`, annuler) notifie le store.
+      river: state.grid?.terrain.river === true,
+    })),
   );
   const { setToolMode, setHintVisible, showToast, setViewMode } = useUiStore.getState();
   const controller = useGridControllerStore.getState;
@@ -309,6 +316,15 @@ export function Toolbar() {
             onClick={() => void controller().generateTerrain()}
           >
             <GenerateIcon />
+          </ToolButton>
+          <ToolButton
+            text="River"
+            label={river ? 'River: remove it' : 'River through the village (clears its bed; undoable)'}
+            pressed={river}
+            disabled={isGenerating}
+            onClick={() => controller().setRiver(!river)}
+          >
+            <RiverIcon />
           </ToolButton>
           <ToolButton text="Clear" label="Clear (undoable)" onClick={() => controller().clear()}>
             <ClearIcon />

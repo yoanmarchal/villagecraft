@@ -13,7 +13,7 @@ An interactive 3D voxel village builder in the browser. Click a grid cell to pla
 - **Keyboard**: focus the 3D view with Tab, choose a cell with the arrows, **Enter** uses the current tool, **Delete** demolishes
 - **Ctrl+O**: show/hide the advanced settings panel
 
-The toolbar at the bottom of the screen has the Build/Demolish tools, undo/redo, random generation, clear, preset ambiences (day, morning, sunset, mist, night — windows light up in the evening), a share-link button, a PNG screenshot button and the help card. On first launch a small random village is generated so you don't start from an empty grid. Grids go from 2×2 to 20×20 (**Size** button); **Generate** builds a procedural village (noise-based clusters of houses with streets and a few towers).
+The toolbar at the bottom of the screen has the Build/Demolish tools, undo/redo, random generation, a river through the village, clear, preset ambiences (day, morning, sunset, mist, night — windows light up in the evening), a share-link button, a PNG screenshot button and the help card. On first launch a small random village is generated so you don't start from an empty grid. Grids go from 2×2 to 20×20 (**Size** button); **Generate** builds a procedural village (noise-based clusters of houses with streets and a few towers).
 
 The **Painted** button switches to a hand-painted look (flat washes, coloured shade, thin ink line, paper), inspired by [Shadeland](https://github.com/xikhar/shadeland).
 

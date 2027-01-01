@@ -9,12 +9,15 @@
  */
 import { it } from 'vitest';
 import * as THREE from 'three';
+import { reliefFor } from '../src/render/relief';
 import { VillageGrid } from '../src/villageGrid';
 import { buildVillage, VillageChunkCache } from '../src/render/buildVillage';
 import { pickRenderSettings } from '../src/render/renderSettings';
 import { useControlStore } from '../src/store/controlStore';
 import { GRID_HEIGHT } from '../src/config/gridConfig';
 
+/** `PERF_RIVER=1` : villages traversés par une rivière. */
+const RIVER = process.env.PERF_RIVER === '1';
 const SIZES = (process.env.PERF_SIZES ?? '12,16,20,24').split(',').map(Number);
 const SEEDS = [1, 2, 3];
 const RUNS = 3;
@@ -47,9 +50,10 @@ it('village build cost by grid size', () => {
     let remerged = 0;
     for (const seed of SEEDS) {
       const grid = new VillageGrid(size, GRID_HEIGHT, size);
+      if (RIVER) grid.setRiver(true);
       grid.generateTerrain(size, seed);
       const toWorld = (x: number, y: number, z: number) => grid.toWorldPosition(x, y, z);
-      const ground = { width: size, depth: size, relief: 1 };
+      const ground = { width: size, depth: size, relief: RIVER ? reliefFor(size, 1, grid.terrain) : 1 };
       // Chauffe le cache de géométries (CSG des coques, etc.).
       buildVillage(grid.getOccupiedCells(), toWorld, settings, ground);
 
