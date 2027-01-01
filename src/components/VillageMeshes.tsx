@@ -384,7 +384,9 @@ export function VillageMeshes({
       if (mesh.rotation.y === rotationY) continue;
       mesh.rotation.y = rotationY;
       mesh.position.set(...position);
-      requestShadowUpdate();
+      // Ombre redessinée une fois la porte en place : à chaque image du mouvement, tout le
+      // village y repassait et la marche saccadait devant chaque porte.
+      if (angle === 0 || angle === DOOR_OPEN_ANGLE) requestShadowUpdate();
     }
     return moving;
   };
