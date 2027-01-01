@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { VillageGrid } from '../villageGrid';
-import { CHUNK_SIZE, VillageChunkCache } from '../render/buildVillage';
+import { VillageChunkCache } from '../render/buildVillage';
+import { CHUNK_SIZE } from '../render/placeParts';
 import { pickRenderSettings } from '../render/renderSettings';
 import { useControlStore } from '../store/controlStore';
 import type { CellFace } from '../utils/cellUtils';

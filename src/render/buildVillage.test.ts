@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { VillageGrid } from '../villageGrid';
-import { buildVillage, CHUNK_SIZE, VillageChunkCache } from './buildVillage';
+import { buildVillage, VillageChunkCache } from './buildVillage';
+import { CHUNK_SIZE } from './placeParts';
 import { FLOOR_T, WALL_T } from './geometryCache';
 import { ROOF_DROP_HEIGHT } from './growMaterial';
 import { houseSettings } from './cells/houseTints';
