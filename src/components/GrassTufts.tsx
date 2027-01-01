@@ -15,6 +15,7 @@ import type { WearUniforms } from '../render/wearUniforms';
 import { injectStreetLight } from '../render/streetLight';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { setRiverShader } from '../render/reliefUniforms';
+import { injectSway, setMotion, SWAY } from '../render/motion';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 
 interface GrassTuftsProps {
@@ -27,6 +28,8 @@ interface GrassTuftsProps {
   /** Carte d'usure, partagée avec le terrain (Terrain.tsx). */
   wearUniforms: WearUniforms;
   painted: boolean;
+  /** Scène animée (render/motion.ts). */
+  animated: boolean;
 }
 
 const BLADES = 7;
@@ -93,6 +96,7 @@ export function GrassTufts({
   roughness,
   wearUniforms,
   painted,
+  animated,
 }: GrassTuftsProps) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((state) => state.invalidate);
@@ -126,6 +130,7 @@ export function GrassTufts({
             transformed *= (1.0 - smoothstep(0.35, 0.75, tuftWear)) * (1.0 - tuftFar);
           }`,
       );
+      injectSway(shader);
       injectStreetLight(shader);
       injectPaint(shader, blades);
     };
@@ -140,6 +145,7 @@ export function GrassTufts({
   );
 
   useLayoutEffect(() => setPainted(material, painted), [material, painted]);
+  useLayoutEffect(() => setMotion(material, animated ? SWAY.low : null), [material, animated]);
   useLayoutEffect(() => setRiverShader(material, relief.river !== null), [material, relief]);
 
   useLayoutEffect(() => {

@@ -75,6 +75,8 @@ export interface WorkerResponse {
   groups: Array<{ key: string; mat: MaterialSpec; arrays?: GroupArrays; door?: DoorHinge; detail?: true }>;
   /** Volumes de collision du promeneur (monde, 6 nombres par boîte, voir walk/cellColliders.ts). */
   colliders: Float32Array;
+  /** Bouches des cheminées (monde, 3 nombres chacune). */
+  chimneys: Float32Array;
 }
 
 /** Échantillonne le repère monde d'une grille (fonction affine) en données transmissibles. */
@@ -139,9 +141,9 @@ export class VillageBuildHost {
       request.explore,
     );
     const buffers: ArrayBuffer[] = [];
-    // Le cache recrée ce tableau à chaque construction : il peut partir sans copie.
-    const colliders = this.cache.colliders;
-    if (transfer) buffers.push(colliders.buffer);
+    // Le cache recrée ces tableaux à chaque construction : ils peuvent partir sans copie.
+    const { colliders, chimneys } = this.cache;
+    if (transfer) buffers.push(colliders.buffer, chimneys.buffer);
     const response: WorkerResponse = {
       id: request.id,
       groups: groups.map(({ key, mat, geometry, door, detail }) => {
@@ -154,6 +156,7 @@ export class VillageBuildHost {
         return { key, mat, arrays, ...extra };
       }),
       colliders,
+      chimneys,
     };
     return { response, transfer: buffers };
   }
@@ -176,11 +179,12 @@ export function retimeSpawns(spawns: Float32Array, sentAt: number, delay: number
   return spawns.map((t) => (t > from ? t + delay : t));
 }
 
-/** Demande livrée : celle que reflètent les groupes, le retard de livraison (s), les volumes de collision. */
+/** Demande livrée : celle que reflètent les groupes, le retard de livraison (s), les volumes de collision, les bouches des cheminées. */
 export interface BuildDelivery {
   request: BuildRequest;
   delay: number;
   colliders: Float32Array;
+  chimneys: Float32Array;
 }
 
 const createWorker = () => new Worker(new URL('./villageWorker.ts', import.meta.url), { type: 'module' });
@@ -326,7 +330,7 @@ export class VillageBuildClient {
     this.geometries = next;
     this.busy = false;
     this.inflight = null;
-    this.onResult(groups, { request, delay, colliders: response.colliders });
+    this.onResult(groups, { request, delay, colliders: response.colliders, chimneys: response.chimneys });
     this.flush();
   }
 }

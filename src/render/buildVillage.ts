@@ -48,7 +48,7 @@ import { bridgeCell, bridgeParts, bridgeSites } from './cells/bridgeParts';
 import { mooringParts, mooringSite } from './cells/mooringParts';
 import { standardCellParts } from './cells/standardCellParts';
 import { wallWindowCellParts } from './cells/wallWindowCellParts';
-import { roofCellParts } from './cells/roofCellParts';
+import { FLUE_MOUTH, roofCellParts } from './cells/roofCellParts';
 import { archCellParts } from './cells/archCellParts';
 import { pavingParts } from './cells/pavingParts';
 import { laundryParts } from './cells/laundryParts';
@@ -105,12 +105,15 @@ interface CollectedPart extends PositionedPart {
 interface BuildingOutput {
   parts: CollectedPart[];
   colliders: number[];
+  /** Bouche de chaque conduit de cheminée (monde, 3 nombres). */
+  chimneys: number[];
 }
 
 /** Ce que rassemble le collecteur : les pièces du village, et les volumes de collision du promeneur. */
 interface Collected {
   parts: CollectedPart[];
   colliders: number[];
+  chimneys: number[];
 }
 
 /** Groupe de fusion d'un part : son matériau, et sa porte si c'est une pièce mobile. */
@@ -163,6 +166,8 @@ export class VillageChunkCache {
   private buildings = { edit: emptyBuildingCache(), explore: emptyBuildingCache() };
   /** Volumes de collision du promeneur au dernier `build` en mode Explorer (monde, 6 nombres par boîte, voir cellColliders). */
   colliders = new Float32Array(0);
+  /** Bouches des conduits de cheminée au dernier `build` (monde, 3 nombres chacune), d'où part la fumée. */
+  chimneys = new Float32Array(0);
 
   /**
    * `explore` : mode Explorer (promenade). Ajoute ce que seule la visite à
@@ -184,6 +189,7 @@ export class VillageChunkCache {
     const buckets = new Map<string, CollectedPart[]>();
     const collected = collectVillageParts(cells, toWorldPosition, settings, ground, this.buildings[mode], explore);
     this.colliders = new Float32Array(collected.colliders);
+    this.chimneys = new Float32Array(collected.chimneys);
     for (const p of collected.parts) {
       let bucket = buckets.get(p.chunk);
       if (!bucket) {
@@ -404,6 +410,7 @@ function collectVillageParts(
   const lookup = makeCellLookup(cells);
   const collected: CollectedPart[] = [];
   const colliders: number[] = [];
+  const chimneys: number[] = [];
   // Un chandelier par pièce (ou par zone d'une grande salle), pas par cellule.
   const roomLamps = assignRoomLamps(cells, lookup);
   // Terrain en pente : niveau de chaque bâtiment et hauteur du sol (ground.ts).
@@ -506,6 +513,7 @@ function collectVillageParts(
   const buildingParts = (buildingCells: GridCell[]): BuildingOutput => {
     const out: CollectedPart[] = [];
     const solids: number[] = [];
+    const mouths: number[] = [];
     // Contextes d'abord : les cheminées se décident par pièce, avant les murs
     // (elles peuvent prendre la place d'une fenêtre).
     const ownSettings = houseSettings(settings, buildingCells);
@@ -585,6 +593,7 @@ function collectVillageParts(
       translation.makeTranslation(wx, wy, wz);
       const cellCenter = new THREE.Vector3(wx, wy, wz);
       const spawn = cell.spawnedAt ?? 0;
+      for (const { x, z } of ctx.flues) mouths.push(wx + x, wy + ctx.settings.ridgeY + FLUE_MOUTH, wz + z);
       const fallHeight = cell.type === BlockType.Roof ? ROOF_DROP_HEIGHT : 0;
 
       addParts(out, cellParts, cell.x, cell.z, cellCenter, spawn, fallHeight, lamp, explore ? solids : undefined);
@@ -595,7 +604,7 @@ function collectVillageParts(
         }
       }
     }
-    return { parts: out, colliders: solids };
+    return { parts: out, colliders: solids, chimneys: mouths };
   };
 
   // Bâtiment par bâtiment : un bâtiment inchangé (lui et l'anneau de cases qui
@@ -608,6 +617,7 @@ function collectVillageParts(
     if (cache) fresh.set(signature, output);
     collected.push(...output.parts);
     for (const value of output.colliders) colliders.push(value);
+    chimneys.push(...output.chimneys);
   }
   if (cache) cache.buildings = fresh;
 
@@ -659,7 +669,7 @@ function collectVillageParts(
     }
   }
 
-  return { parts: collected, colliders };
+  return { parts: collected, colliders, chimneys };
 }
 
 /** Boîte englobante de chaque géométrie du cache (calculée à part : on ne touche pas aux géométries partagées). */

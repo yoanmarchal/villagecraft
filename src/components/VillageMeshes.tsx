@@ -40,6 +40,7 @@ import { sceneBridge } from '../api/sceneBridge';
 import { DOOR_OPEN_ANGLE, doorPose } from '../render/cells/doors';
 import type { DoorHinge } from '../render/parts';
 import { walkerPresence } from '../walk/walkerPresence';
+import { Smoke } from './Smoke';
 
 /** Teinte des fenêtres allumées (lumière de bougie / lampe). */
 const WINDOW_GLOW_COLOR = '#ffb45c';
@@ -135,6 +136,8 @@ export function VillageMeshes({
   const windowGlow = useControlStore((state) => state.windowGlow);
   const interiorFill = useControlStore((state) => state.interiorFill);
   const painted = useControlStore((state) => state.renderStyle === 'painted');
+  const animated = useControlStore((state) => state.animated);
+  const skyHorizon = useControlStore((state) => state.skyHorizonColor);
   const invalidate = useThree((state) => state.invalidate);
 
   // Construction dans un Web Worker (villageBuild.ts) : l'interface ne fige
@@ -146,13 +149,15 @@ export function VillageMeshes({
   const [built, setBuilt] = useState(false);
   const [shownRelief, setShownRelief] = useState(relief);
   const [colliders, setColliders] = useState<Float32Array | null>(null);
+  const [chimneys, setChimneys] = useState<Float32Array | null>(null);
   // Fin de l'animation d'apparition des blocs livrés (horloge de `cell.spawnedAt`).
   const [animateUntil, setAnimateUntil] = useState(0);
   const [client] = useState(
     () =>
       new VillageBuildClient(
-        (next, { request, delay, colliders: solids }) => {
+        (next, { request, delay, colliders: solids, chimneys: mouths }) => {
           setGroups(next);
+          setChimneys(mouths);
           setColliders(request.explore ? solids : null);
           setBuilt(true);
           setShownRelief(request.relief);
@@ -439,5 +444,10 @@ export function VillageMeshes({
     invalidate();
   }, [groups, materials, invalidate]);
 
-  return <group ref={groupRef} name="village" />;
+  return (
+    <>
+      <group ref={groupRef} name="village" />
+      {animated && chimneys && <Smoke chimneys={chimneys} skyHorizon={skyHorizon} painted={painted} />}
+    </>
+  );
 }

@@ -6,7 +6,8 @@
  * tourner la caméra 6 s autour : une image par rAF, rendu à la demande compris.
  * À comparer avant / après un changement, sur la même machine (git stash) :
  * une baisse est une régression, on ne livre pas (AGENTS.md).
- * `FPS_STYLE=painted` mesure le style peint, `FPS_RIVER=1` un village traversé par une rivière.
+ * `FPS_STYLE=painted` mesure le style peint, `FPS_RIVER=1` un village traversé par une rivière,
+ * `FPS_MOTION=1` la scène animée (eau, fumée, feuillage).
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -16,6 +17,7 @@ import { join } from 'node:path';
 const SIZES = (process.env.FPS_SIZES ?? '12,20').split(',').map(Number);
 const STYLE = process.env.FPS_STYLE ?? 'realistic';
 const RIVER = process.env.FPS_RIVER === '1';
+const MOTION = process.env.FPS_MOTION === '1';
 const PORT = Number(process.env.FPS_PORT ?? 5197);
 const CHROMES = [
   process.env.CHROME_PATH,
@@ -91,7 +93,7 @@ try {
     const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unknown';
   })()`);
-  await evaluate(`window.villagecraft.setSettings({ renderStyle: ${JSON.stringify(STYLE)} })`);
+  await evaluate(`window.villagecraft.setSettings({ renderStyle: ${JSON.stringify(STYLE)}, animated: ${MOTION} })`);
   const results = [];
   for (const size of SIZES) {
     await evaluate(`window.villagecraft.generate({ seed: 3, size: ${size}, river: ${RIVER} })`);
