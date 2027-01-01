@@ -155,7 +155,7 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 | Encre                                 | complète | simple, coupée au dernier niveau |
 | Pinceau                               | oui      | non                              |
 
-Objectif inchangé : 60 images/s, 45 au minimum. Piste de gain à mesurer : la texture de bruit peut remplacer le bruit calculé à chaque pixel. **Aucune mesure sur un vrai téléphone n'existe encore** : il en faut une après l'étape 1 et une après l'étape 6.
+Objectif inchangé : 60 images/s, 45 au minimum. Piste de gain à mesurer : la texture de bruit peut remplacer le bruit calculé à chaque pixel. Essayé par l'utilisateur sur son téléphone après la mise en ligne : « ça marche bien », sans mesure chiffrée.
 
 ## Décisions à prendre
 
@@ -232,6 +232,6 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - Essai sur un vrai téléphone en 20 × 20, puis choix du style par défaut.
 - Mêmes contrôles qu'à la première passe. Une étape n'est « faite » que si son critère est vérifié sur une capture placée à côté de celle de Shadeland, et les écarts sont dits dans le compte rendu.
 
-**Bilan.** Première image peinte : l'écart vient de l'occlusion ambiante (N8AO), qui varie de ±2/255 d'une image à l'autre et que le filtre pinceau amplifie ; invisible, laissé tel quel. Reste à faire : l'essai sur un vrai téléphone en 20 × 20 et le choix du style par défaut (le réaliste pour l'instant).
+**Bilan.** Première image peinte : l'écart vient de l'occlusion ambiante (N8AO), qui varie de ±2/255 d'une image à l'autre et que le filtre pinceau amplifie ; invisible, laissé tel quel. Essai sur un vrai téléphone concluant ; le style peint est le défaut des nouveaux visiteurs, et ceux qui avaient des réglages enregistrés gardent le leur.
 
 **Troisième passe.** Les quatre manques relevés à côté de Shadeland ont été traités : ombre plus claire qui garde son pigment, verts sombres relevés, teintes de pierre plus écartées d'une maison à l'autre ; pins à plateaux et sapins de la colonne au cône trapu ; arbres lointains faits de feuilles et de branches ; trait des feuillages effacé au loin (pixels qui clignotent pendant une orbite : 0,84 % → 0,30 %, contre 0,18 % sans encre). Un potager et du linge sont garantis dès que deux cases de cour sont libres. Essayé et rejeté : creuser davantage la teinte des pierres dans le shader, tout le village vire à l'orange.

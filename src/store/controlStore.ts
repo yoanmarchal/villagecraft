@@ -190,7 +190,7 @@ const DEFAULT_STATE: GridState &
   walkFov: 70,
 
   // Nouvelle clé : elle arrive seule elle aussi.
-  renderStyle: 'realistic',
+  renderStyle: 'painted',
   aoEnabled: true,
   aoIntensity: 4,
   aoRadius: 1,
@@ -309,6 +309,9 @@ export function migrateControlState(persisted: unknown, version: number): Persis
   }
   // v5 → v6 : tuiles moins saturées.
   if (version < 6 && state.roofBaseColor === '#a65238') state.roofBaseColor = DEFAULT_STATE.roofBaseColor;
+  // v6 → v7 : le style peint devient le défaut des nouveaux venus ; qui avait
+  // des réglages enregistrés d'avant les styles garde l'image qu'il connaît.
+  if (version < 7) state.renderStyle ??= 'realistic';
   if (version < 3) {
     const defaults = DEFAULT_STATE as unknown as PersistedState;
     for (const [key, oldDefault] of Object.entries(V2_CHANGED_DEFAULTS)) {
@@ -331,7 +334,7 @@ export const useControlStore = create<ControlState>()(
     }),
     {
       name: 'voxel-control-panel',
-      version: 6,
+      version: 7,
       migrate: (persisted, version) => migrateControlState(persisted, version) as unknown as ControlState,
     },
   ),

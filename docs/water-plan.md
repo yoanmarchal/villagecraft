@@ -23,7 +23,7 @@ Le premier plan la faisait passer au bord du village ; décision de l'utilisateu
 - Évaluée à chaque pixel du sol et des murs même sans rivière, la formule coûtait ~15 % d'images/s à **tous** les villages : elle n'est compilée que sous `VC_RIVER`.
 - Ainsi, pas d'écart mesurable au-delà du bruit, avec ou sans rivière. Construction, clic et mémoire GPU : pas plus qu'à sec (la rivière prend la place de maisons).
 - Première activation : la page se fige ~1,1 à 1,3 s, le temps de compiler ces shaders ; ~0,25 s ensuite.
-- Téléphone : jamais mesuré sur un vrai appareil.
+- Téléphone : essayé par l'utilisateur sur son appareil, « ça marche bien » ; aucune mesure chiffrée.
 
 ## Plus tard, sur décision
 
