@@ -350,7 +350,8 @@ describe('village sur un terrain en pente', () => {
         expect(tops.some((top) => top > -0.004 && top < 0.055)).toBe(true);
       }
     }
-  });
+    // Des centaines de rayons à travers tout le village : 3 s seul, plus de 5 quand toute la suite tourne.
+  }, 15_000);
 
   it('reste identique au village plat quand le relief est nul', () => {
     const flat = buildVillage(cells, toWorld(grid), SETTINGS, { width: SIZE, depth: SIZE });
