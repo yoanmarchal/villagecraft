@@ -11,6 +11,7 @@ import type { CellContext } from './context';
 import { interiorParts } from './interiorParts';
 import { assignRoomLamps, findRooms } from '../../utils/roomLamps';
 import type { Polygon } from '../../utils/polygon';
+import { meters } from '../../config/scale';
 import { WALKER_RADIUS } from '../../walk/walkConfig';
 import { BEAM_WOOD, FLUE_OFFSET, HOOD_REACH } from './furnitureParts';
 
@@ -72,6 +73,9 @@ const along = (v: THREE.Vector3, face: CellFace) => {
   const a = FACE_ROTATION_Y[face];
   return v.x * Math.cos(a) - v.z * Math.sin(a);
 };
+
+/** La bougie posée sur la table peut dépasser l'appui d'une fenêtre. */
+const TABLEWARE = meters(0.15);
 
 /** Demi-largeur du passage à garder libre devant une porte. */
 const DOOR_CLEAR = OPENING_SIZES.door.w / 2 + 0.05;
@@ -157,15 +161,41 @@ describe('furnitureParts', () => {
           // Devant la fenêtre (sa largeur), rien ne monte au-dessus de l'appui ;
           // un buffet haut peut se tenir dans le coin voisin.
           const halfWidth = (OPENING_SIZES[opening.kind].w * opening.scale) / 2;
-          for (const v of nearWall) if (Math.abs(along(v, face)) < halfWidth) expect(v.y).toBeLessThan(SILL_Y);
+          for (const v of nearWall)
+            if (Math.abs(along(v, face)) < halfWidth) expect(v.y).toBeLessThan(SILL_Y + TABLEWARE);
         }
         if (ctx.hollow!.sides[face] === 'open') {
-          expect(vertices.filter((v) => towards(v, face) > 0.36)).toEqual([]);
+          // Table écartée d'une porte : un peu plus près de la case voisine.
+          expect(vertices.filter((v) => towards(v, face) > (ctx.doorFace ? 0.4 : 0.36))).toEqual([]);
         }
       }
     }
     expect(checkedDoors).toBeGreaterThan(0);
     expect(checkedWindows).toBeGreaterThan(0);
+  });
+
+  it('leaves the way in clear behind every door', () => {
+    let doors = 0;
+    let tables = 0;
+    for (const { ctx, parts } of furnished) {
+      const face = ctx.doorFace;
+      if (!face) continue;
+      doors += 1;
+      const pieces = new Map<unknown, THREE.Vector3[]>();
+      for (const p of parts)
+        if (p.obstacle) pieces.set(p.obstacle, [...(pieces.get(p.obstacle) ?? []), ...verticesOf([p])]);
+      if (ctx.chandelier && pieces.size > 0) tables += 1;
+      // Du seuil au milieu de la pièce, sur la largeur de la porte : rien que l'on heurte.
+      for (const all of pieces.values()) {
+        const vertices = all.filter((v) => v.y > FLOOR_Y + 0.02);
+        if (vertices.length === 0) continue;
+        const side = vertices.map((v) => along(v, face));
+        if (Math.max(...vertices.map((v) => towards(v, face))) < 0) continue;
+        expect(Math.min(...side) > WALKER_RADIUS || Math.max(...side) < -WALKER_RADIUS).toBe(true);
+      }
+    }
+    expect(doors).toBeGreaterThan(5);
+    expect(tables).toBeGreaterThan(0);
   });
 
   it('places shelves and workbenches somewhere', () => {

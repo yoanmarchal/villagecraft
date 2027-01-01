@@ -1,4 +1,6 @@
 import { useUiStore } from '../store/uiStore';
+import { isTouchOnly } from '../utils/device';
+import { WalkTouchControls } from './WalkTouchControls';
 
 const WALK_HINTS: Array<[string, string]> = [
   ['Mouse', 'look around'],
@@ -12,11 +14,13 @@ const WALK_HINTS: Array<[string, string]> = [
  * Habillage du mode promenade : un réticule tant que le regard suit la
  * souris, et en pause (pointer lock relâché) une carte des commandes. La
  * carte ne couvre pas le centre : un clic sur la vue reprend la promenade.
+ * Au doigt, ni réticule à capturer ni pause : joystick et boutons.
  */
 export function WalkOverlay() {
   const walking = useUiStore((state) => state.viewMode === 'walk');
   const locked = useUiStore((state) => state.walkLocked);
   if (!walking) return null;
+  if (isTouchOnly()) return <WalkTouchControls />;
 
   if (locked) return <div className="walk-crosshair" aria-hidden="true" />;
 

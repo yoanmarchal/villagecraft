@@ -20,6 +20,7 @@ const TOUCH_HINTS: Array<[string, string]> = [
   ['Raise · Lower', 'shape the ground'],
   ['Drag', 'orbit the camera'],
   ['Pinch', 'zoom'],
+  ['Walk', 'visit the village on foot'],
 ];
 
 /** Aide des contrôles au premier lancement ; rouvrable via le bouton "?" de la barre d'outils. */

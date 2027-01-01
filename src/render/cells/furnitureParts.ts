@@ -85,6 +85,11 @@ const IRON_MAT = { roughness: 0.6, metalness: 0.4 };
 const FLOOR_Y = -0.5 + FLOOR_T + 0.008;
 /** Nu intérieur des murs. */
 const INNER = 0.5 - WALL_T;
+/** Un meuble du milieu s'arrête là du côté d'une case voisine : on passe de l'une à l'autre. */
+const OPEN_SIDE_LIMIT = 0.355;
+/** Un peu plus loin pour la table écartée d'une porte : de quoi entrer tout droit sans la heurter. */
+const ASIDE_LIMIT = 0.395;
+const OPPOSITE: Record<CellFace, CellFace> = { front: 'back', back: 'front', left: 'right', right: 'left' };
 /** Hauteur maximale d'un meuble sous une fenêtre : appui à `y - h/2` de l'ouverture, moins une marge. */
 const LOW_MAX_H = OPENING_SIZES.window.y - OPENING_SIZES.window.h / 2 - FLOOR_Y - 0.02;
 /** Décalage le long du mur des deux emplacements (un par coin). */
@@ -655,6 +660,12 @@ function cornerOf(face: CellFace, side: number, towardsWall: boolean): Corner {
   return `${z > 0 ? 'front' : 'back'}${x > 0 ? 'Right' : 'Left'}` as Corner;
 }
 
+/** Face du côté `side` (±1, repère de la face) d'une face. */
+function sideFace(face: CellFace, side: number): CellFace {
+  const order: CellFace[] = ['front', 'right', 'back', 'left'];
+  return order[(order.indexOf(face) + side + 4) % 4];
+}
+
 /** Demi-largeur de la cheminée (manteau). */
 const FIREPLACE_HALF_W = 0.18;
 
@@ -736,6 +747,7 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
   if (!hollow) return [];
 
   const parts: Part[] = [];
+  const isRounded = (corner: Corner) => radii[corner] > WALL_T + 0.02;
   const ground = cell.y === 0;
   const h = hashOf(cell.x, cell.y, cell.z, 0);
   // Chaque meuble posé est un obstacle pour le promeneur (sa boîte englobante).
@@ -774,7 +786,37 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
 
   // Centre : sous le chandelier de la pièce — tourné d'un quart si l'escalier
   // gêne, ou rien (noyau d'une vis, trémie au milieu de la pièce).
-  if (ctx.chandelier) {
+  if (ctx.chandelier && ctx.doorFace) {
+    // La porte s'ouvre ici : la table libère l'entrée. Contre le mur du fond, sinon dans un coin du fond, hors de l'axe de la porte, sinon pas de table.
+    const set = drawnOnce('dining', diningSet);
+    const [, , halfX, halfZ] = footprintOf(set, humanSized(xform([0, 0, 0])));
+    const back = OPPOSITE[ctx.doorFace];
+    const spot = (along: number, towards: number) =>
+      humanSized(mul(xform([0, 0, 0], [0, FACE_ROTATION_Y[back], 0]), xform([along, FLOOR_Y, towards])));
+    const spots: THREE.Matrix4[] = [];
+    if (hollow.sides[back] !== 'open') {
+      // Coin arrondi (tour) : on s'avance jusqu'à ce que la table y tienne.
+      const limits = [1, -1].map((side) => {
+        const ri = Math.max(0, radii[cornerOf(back, side, true)] - WALL_T);
+        const into = Math.max(0, halfX + WALL_GAP - (INNER - ri));
+        return INNER - ri + Math.sqrt(Math.max(0, ri * ri - into * into));
+      });
+      spots.push(spot(0, Math.min(...limits) - halfZ - WALL_GAP));
+    } else {
+      const sides = h % 2 === 0 ? [1, -1] : [-1, 1];
+      const isOpen = (side: number) => hollow.sides[sideFace(back, side)] === 'open';
+      for (const side of sides.sort((a, b) => Number(isOpen(a)) - Number(isOpen(b)))) {
+        if (ctx.fireplaceFace === sideFace(back, side) || isRounded(cornerOf(back, side, true))) continue;
+        const end = isOpen(side) ? ASIDE_LIMIT : INNER - WALL_GAP;
+        spots.push(spot(side * (end - halfX), OPEN_SIDE_LIMIT - halfZ));
+      }
+    }
+    const free = spots.find((matrix) => ctx.fireplaceFace !== back && !blocked(set, matrix));
+    if (free) {
+      place(set, free, SHADOW_SHADE.legs);
+      obstacles.push(offsetPolygon(rect(...footprintOf(set, free)), STAIR_GAP));
+    }
+  } else if (ctx.chandelier) {
     const piece = ground
       ? drawnOnce('dining', diningSet)
       : drawnOnce(`rug${h % RUGS.length}`, () => rug(RUGS[h % RUGS.length]));
@@ -797,7 +839,6 @@ export function furnitureParts(ctx: CellContext, openings: OpeningSpec[]): Part[
   if (isIsolated) return parts;
 
   const used = new Set<Corner>();
-  const isRounded = (corner: Corner) => radii[corner] > WALL_T + 0.02;
 
   // Cheminée de la pièce, si planFireplaces l'a placée dans cette cellule.
   if (ctx.fireplaceFace) {

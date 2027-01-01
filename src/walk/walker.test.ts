@@ -41,6 +41,19 @@ describe('walker scale', () => {
 });
 
 describe('stepWalker', () => {
+  it('steps off the side of a stoop without getting caught in it', () => {
+    const top = STEP_HEIGHT * 2;
+    const stoop = world([{ min: [-0.25, 0, -1], max: [0.25, top, 1] }]);
+    // Les pieds viennent de passer le bord : on tombe le long de la marche.
+    const landed = run(stoop, { ...createWalker([0.28, top, 0]), grounded: false }, idle, 1);
+    expect(landed.position[1]).toBe(0);
+    // L'épaule est encore dans la marche : on la longe, on s'en écarte, on n'y rentre pas.
+    expect(landed.position[0]).toBeLessThan(0.25 + WALKER_RADIUS);
+    expect(run(stoop, landed, { ...idle, forward: 1 }, 1).position[2]).toBeLessThan(-0.3);
+    expect(run(stoop, landed, { ...idle, strafe: 1 }, 1).position[0]).toBeGreaterThan(0.5);
+    expect(run(stoop, landed, { ...idle, strafe: -1 }, 1).position[0]).toBeCloseTo(landed.position[0], 6);
+  });
+
   it('walks forward along −z at walking speed (yaw 0)', () => {
     const next = run(world([]), createWalker([0, 0, 0]), { ...idle, forward: 1 }, 2);
     expect(next.position[0]).toBeCloseTo(0, 6);

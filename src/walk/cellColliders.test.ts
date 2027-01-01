@@ -99,11 +99,13 @@ describe('walking into the village', () => {
 
   it('bumps into the furniture', () => {
     const { world, contexts: all, at } = village(HOUSE, 3);
-    // La table sous le chandelier du rez-de-chaussée : on ne traverse pas la pièce par son centre.
+    // La table de la pièce laisse l'entrée libre jusqu'au centre ; elle barre un des chemins vers le fond.
     const hall = all.find((ctx) => ctx.cell.y === 0 && ctx.chandelier && ctx.doorFace)!;
     const [ox, oz] = OUT[hall.doorFace!];
-    const { reached } = follow(world, at(hall, [ox * 0.3, oz * 0.3]), [at(hall, [-ox * 0.3, -oz * 0.3])]);
-    expect(reached).toBe(0);
+    const centre = at(hall, [0, 0]);
+    expect(follow(world, at(hall, [ox * 0.3, oz * 0.3]), [centre]).reached).toBe(1);
+    const far = [-0.25, 0, 0.25].map((side) => at(hall, [-ox * 0.25 + oz * side, -oz * 0.25 + ox * side]));
+    expect(far.map((target) => follow(world, centre, [target]).reached)).toContain(0);
   });
 
   it('cannot walk through a wall', () => {

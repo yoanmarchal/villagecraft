@@ -7,23 +7,30 @@
  * Souris : pointer lock (le regard suit la souris, le curseur disparaît) ;
  * Échap le relâche (le navigateur l'impose) et met la promenade en pause ;
  * Échap une seconde fois, ou le bouton, ramène à l'orbite. Clavier : voir
- * walkInput.ts. La physique (walker.ts) est pure ; ce composant ne fait que
- * relier entrées, pas de temps et caméra.
+ * walkInput.ts. Écran tactile : pas de pointer lock, le joystick et le
+ * regard viennent de WalkTouchControls (walkTouch.ts). La physique (walker.ts)
+ * est pure ; ce composant ne fait que relier entrées, pas de temps et caméra.
  */
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { useUiStore } from '../store/uiStore';
 import { useControlStore } from '../store/controlStore';
 import { EYE_HEIGHT, MAX_PITCH } from '../walk/walkConfig';
 import { inputFromKeys, WALK_KEYS } from '../walk/walkInput';
 import { clearHeading, createWalker, easeEye, findSpawn, isFree, stepWalker, type WalkerState } from '../walk/walker';
+import { inputFromStick, walkTouch } from '../walk/walkTouch';
 import type { WalkWorld } from '../walk/walkWorld';
 import { walkerPresence } from '../walk/walkerPresence';
+import { isTouchOnly } from '../utils/device';
 
 /** Radians par pixel de souris, à la sensibilité 1 (réglage `walkMouseSensitivity`). */
 const MOUSE_SENSITIVITY = 0.0022;
+/** Radians par pixel CSS de glissement du doigt : un demi-tour en deux gestes sur un téléphone. */
+const TOUCH_SENSITIVITY = 0.0065;
+/** En deçà (cases/s), le promeneur est arrêté : plus rien à redessiner. */
+const STILL_SPEED = 0.005;
 /** Plan proche : les murs des coques font quelques centimètres, la caméra doit pouvoir s'en approcher. */
 const WALK_NEAR = 0.02;
 
@@ -42,6 +49,17 @@ export function WalkControls({ world }: { world: WalkWorld }) {
   const look = useRef({ yaw: 0, pitch: 0 });
   const pressed = useRef(new Set<string>());
   const worldRef = useRef(world);
+  const [touch] = useState(isTouchOnly);
+
+  /** Tourne le regard d'un glissement (pixels) de souris ou de doigt. */
+  const turnLook = useCallback((dx: number, dy: number, perPixel: number) => {
+    const view = look.current;
+    const { walkMouseSensitivity, walkInvertY } = useControlStore.getState();
+    const turn = perPixel * walkMouseSensitivity;
+    view.yaw -= dx * turn;
+    const lift = dy * turn * (walkInvertY ? -1 : 1);
+    view.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, view.pitch - lift));
+  }, []);
 
   // Le village peut changer pendant la promenade (annuler, API) : si le
   // promeneur se retrouve dans un mur, il réapparaît à la place libre la plus proche.
@@ -104,10 +122,13 @@ export function WalkControls({ world }: { world: WalkWorld }) {
 
   // Pointer lock, souris et clavier.
   useEffect(() => {
+    if (touch) return;
     const canvas = get().gl.domElement;
     const { setWalkLocked, setViewMode } = useUiStore.getState();
     const locked = () => document.pointerLockElement === canvas;
     const lock = () => {
+      // Déjà capturé (clic en marchant) : redemander relancerait `onLockChange`, qui oublie les touches enfoncées.
+      if (locked()) return;
       // Refusé sans geste utilisateur récent : le clic sur le canvas réessaie.
       Promise.resolve(canvas.requestPointerLock()).catch(() => {});
     };
@@ -119,12 +140,7 @@ export function WalkControls({ world }: { world: WalkWorld }) {
     };
     const onMouseMove = (event: MouseEvent) => {
       if (!locked()) return;
-      const view = look.current;
-      const { walkMouseSensitivity, walkInvertY } = useControlStore.getState();
-      const turn = MOUSE_SENSITIVITY * walkMouseSensitivity;
-      view.yaw -= event.movementX * turn;
-      const lift = event.movementY * turn * (walkInvertY ? -1 : 1);
-      view.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, view.pitch - lift));
+      turnLook(event.movementX, event.movementY, MOUSE_SENSITIVITY);
       invalidate();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -157,13 +173,28 @@ export function WalkControls({ world }: { world: WalkWorld }) {
       if (locked()) document.exitPointerLock();
       setWalkLocked(false);
     };
-  }, [get, invalidate]);
+  }, [get, invalidate, touch, turnLook]);
 
   const euler = useRef(new Euler(0, 0, 0, 'YXZ'));
   const eye = useRef<number | null>(null);
+  const moving = useRef(false);
   useFrame(({ camera }, delta) => {
     let state = walker.current;
     if (!state) return;
+    if (touch) {
+      turnLook(walkTouch.turn.x, walkTouch.turn.y, TOUCH_SENSITIVITY);
+      walkTouch.turn = { x: 0, y: 0 };
+      const input = inputFromStick(walkTouch.stick, look.current.yaw, walkTouch.jump);
+      walkTouch.jump = false;
+      const pushed = input.forward !== 0 || input.strafe !== 0 || input.jump;
+      if (pushed || !state.grounded || Math.hypot(state.velocity[0], state.velocity[2]) > STILL_SPEED) {
+        // Après un arrêt, `delta` compte toute la pause : ce premier pas ne dure qu'une image.
+        state = stepWalker(worldRef.current, state, input, moving.current ? delta : 1 / 60);
+        walker.current = state;
+        moving.current = true;
+        invalidate();
+      } else moving.current = false;
+    }
     const { yaw, pitch } = look.current;
     if (document.pointerLockElement === get().gl.domElement) {
       state = stepWalker(worldRef.current, state, inputFromKeys(pressed.current, yaw), delta);

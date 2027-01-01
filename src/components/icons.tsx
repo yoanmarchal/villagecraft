@@ -152,6 +152,13 @@ export const CloseIcon = () => (
   </Icon>
 );
 
+/** Sauter : une flèche qui quitte le sol. */
+export const JumpIcon = () => (
+  <Icon>
+    <path d="M12 16V5M7 10l5-5 5 5M6 20h12" />
+  </Icon>
+);
+
 /** Promenade (vue à la première personne) : un marcheur. */
 export const WalkIcon = () => (
   <Icon>

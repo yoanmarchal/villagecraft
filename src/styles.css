@@ -517,6 +517,102 @@ input {
   animation: ui-pop-centered 200ms ease-out;
 }
 
+/* Promenade au doigt : un voile sur la vue, le joystick sous le pouce gauche. */
+.walk-touch__pad {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  touch-action: none;
+}
+
+.walk-touch__pad,
+.walk-touch__button {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Au repos dans son coin ; tenu, WalkTouchControls le centre sous le pouce. Rayon : STICK_RADIUS. */
+.walk-stick {
+  position: absolute;
+  left: 84px;
+  top: calc(100% - 96px);
+  z-index: 10;
+  width: 104px;
+  height: 104px;
+  margin: -52px 0 0 -52px;
+  border: 2px solid rgba(255, 250, 244, 0.75);
+  border-radius: 50%;
+  background: rgba(43, 34, 27, 0.22);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.walk-stick--held {
+  opacity: 1;
+}
+
+.walk-stick__knob {
+  position: absolute;
+  inset: 26px;
+  border-radius: 50%;
+  background: var(--ui-surface-solid);
+  box-shadow: 0 2px 8px rgba(43, 34, 27, 0.35);
+}
+
+.walk-stick--run .walk-stick__knob {
+  background: var(--ui-accent);
+}
+
+.walk-touch__button {
+  position: absolute;
+  z-index: 11;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  box-shadow: var(--ui-shadow);
+  touch-action: manipulation;
+}
+
+.walk-touch__button:active {
+  background: var(--ui-surface-solid);
+}
+
+.walk-touch__button--exit {
+  top: 12px;
+  left: 12px;
+}
+
+.walk-touch__button--jump {
+  right: 24px;
+  bottom: 64px;
+  width: 64px;
+  height: 64px;
+}
+
+.walk-touch__hint {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  z-index: 10;
+  width: max-content;
+  max-width: calc(100vw - 48px);
+  margin: 0;
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  font-size: 14px;
+  text-align: center;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  pointer-events: none;
+}
+
 .walk-card__title {
   margin: 0 0 4px;
   font-size: 18px;
@@ -606,5 +702,22 @@ input {
   .toast-message {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Petit écran : la barre d'outils prend plusieurs rangées, l'aide passe devant, sinon son bouton serait caché. */
+@media (max-width: 760px), (max-height: 500px) {
+  .hint-card {
+    z-index: 13;
+    max-height: calc(100dvh - 72px);
+  }
+}
+
+@media (max-width: 360px) {
+  .walk-touch__button--exit {
+    top: 8px;
+    left: 6px;
+    width: 40px;
+    height: 40px;
   }
 }
