@@ -17,12 +17,19 @@ const WALL_TINTS: readonly Tint[] = [
   [0.97, 0.85, 0.8],
   [0.78, 0.79, 0.75],
 ];
-/** Tuile : du four, brune, délavée par le soleil, noircie. */
+/**
+ * Couverture, multipliée à la terre cuite du panneau (rouge dominant : il faut
+ * l'abaisser pour quitter l'orangé). Sept teintes, contre cinq de pierre : une
+ * même pierre ne porte pas toujours le même toit.
+ */
 const ROOF_TINTS: readonly Tint[] = [
-  [1, 1, 1],
-  [0.84, 0.9, 0.96],
-  [1.08, 1.2, 1.2],
-  [0.74, 0.84, 0.92],
+  [1, 1, 1], // terre cuite
+  [0.6, 1.02, 1.45], // ardoise
+  [0.72, 0.86, 0.9], // brune
+  [1.06, 1.38, 1.3], // paille, délavée
+  [0.88, 1.0, 1.02], // vieille terre cuite
+  [0.68, 0.96, 1.1], // bardeaux vieillis
+  [0.8, 1.14, 1.3], // bois grisé
 ];
 /** Ardoise : bleutée, grise, sombre. */
 const SPIRE_TINTS: readonly Tint[] = [
