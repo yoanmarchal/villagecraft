@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { paintedBroadleafMiddle, treeShapes, undergrowthShapes } from './treeGeometry';
+import { treeShapes, undergrowthShapes } from './treeGeometry';
 
 const triangles = (geometry: { index: { count: number } | null }) => geometry.index!.count / 3;
 
-describe.each(['broadleaf', 'conifer'] as const)('treeShapes(%s)', (kind) => {
+describe.each(['broadleaf', 'slender', 'conifer'] as const)('treeShapes(%s)', (kind) => {
   const { levels, shadow } = treeShapes(kind);
 
   it('tient son budget de triangles à chaque niveau', () => {
@@ -27,17 +27,6 @@ describe.each(['broadleaf', 'conifer'] as const)('treeShapes(%s)', (kind) => {
     for (const { attributes } of [...levels, shadow])
       for (const name of ['position', 'normal', 'color'])
         expect([...attributes[name].array].every(Number.isFinite)).toBe(true);
-  });
-});
-
-describe('paintedBroadleafMiddle', () => {
-  it('tient le budget et la stature des masses qu’il remplace', () => {
-    const painted = paintedBroadleafMiddle();
-    const plain = treeShapes('broadleaf').levels[1];
-    expect(triangles(painted)).toBeLessThan(750);
-    for (const geometry of [painted, plain]) geometry.computeBoundingBox();
-    expect(Math.abs(painted.boundingBox!.max.y - plain.boundingBox!.max.y)).toBeLessThan(0.3);
-    expect([...painted.attributes.position.array].every(Number.isFinite)).toBe(true);
   });
 });
 

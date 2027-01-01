@@ -46,7 +46,8 @@ export function groundHeight(x: number, z: number, flatRadius: number, relief: R
   return terrainHeight(x, z, flatRadius) + reliefHeight(x, z, relief);
 }
 
-export type TreeKind = 'broadleaf' | 'conifer';
+/** Feuillu étalé, feuillu élancé, sapin. */
+export type TreeKind = 'broadleaf' | 'slender' | 'conifer';
 /** Ce qui pousse ou affleure entre les arbres. */
 export type UndergrowthKind = 'bush' | 'rock' | 'grass' | 'bloom';
 export type LandscapeKind = TreeKind | UndergrowthKind;
@@ -73,6 +74,7 @@ export type TreeInstance = LandscapeInstance<TreeKind>;
  */
 export const TREE_TRUNKS: Record<TreeKind, { radius: number; top: number; height: number }> = {
   broadleaf: { radius: 0.15, top: 0.075, height: 1.25 },
+  slender: { radius: 0.11, top: 0.06, height: 1.4 },
   conifer: { radius: 0.1, top: 0.045, height: 1 },
 };
 
@@ -86,6 +88,10 @@ export function treeScale(tree: Pick<LandscapeInstance, 'kind' | 'scale' | 'tint
 
 /** Les arbres ne s'approchent pas à moins de cette distance (en cases) du bord de la grille. */
 export const TREE_CLEARANCE = 2.5;
+/** Maille du semis : dans un bosquet, les houppiers se touchent. */
+const TREE_SPACING = 1.9;
+/** Distance au village (cases) jusqu'où les bosquets sont pleins. */
+const THICK_REACH = 28;
 /** Plafond du nombre d'arbres, quelle que soit l'étendue du paysage. */
 export const MAX_TREES = 2600;
 
@@ -101,8 +107,9 @@ export function scatterTrees(
   relief: Relief = FLAT_RELIEF,
 ): TreeInstance[] {
   const half = gridSize / 2;
-  // Maille élargie avec la scène : le nombre d'arbres reste borné.
-  const spacing = 2.3 * Math.max(1, reach / 75);
+  const spacing = TREE_SPACING;
+  /** Part des arbres gardée à l'horizon : moindre sur un grand paysage, pour un nombre borné. */
+  const horizon = 0.06 * Math.min(1, (150 / reach) ** 2);
   const steps = Math.ceil(reach / spacing);
   const trees: TreeInstance[] = [];
 
@@ -114,13 +121,15 @@ export function scatterTrees(
       const edge = Math.max(Math.abs(x), Math.abs(z)) - half;
       if (edge < TREE_CLEARANCE) continue;
 
-      const grove = smoothstep(0.4, 0.62, forestNoise(x * 0.045, z * 0.045));
-      const approach = 0.1 + 0.9 * smoothstep(0, 16, edge - TREE_CLEARANCE);
-      if (hash2(ix, iz, 3) > approach * (0.05 + 0.95 * grove)) continue;
+      const grove = smoothstep(0.5, 0.6, forestNoise(x * 0.045, z * 0.045));
+      const approach = 0.1 + 0.9 * smoothstep(0, 12, edge - TREE_CLEARANCE);
+      // Le nombre d'arbres reste borné : la brume cache que le lointain s'éclaircit.
+      const far = Math.min(1, (THICK_REACH / Math.max(1, edge)) ** 2) * (1 - horizon) + horizon;
+      if (hash2(ix, iz, 3) > approach * far * (0.012 + 0.8 * grove)) continue;
 
-      const conifer = speciesNoise(x * 0.03, z * 0.03) + (hash2(ix, iz, 4) - 0.5) * 0.3 > 0.58;
+      const conifer = speciesNoise(x * 0.03, z * 0.03) + (hash2(ix, iz, 4) - 0.5) * 0.3 > 0.64;
       trees.push({
-        kind: conifer ? 'conifer' : 'broadleaf',
+        kind: conifer ? 'conifer' : hash2(ix, iz, 8) < 0.35 ? 'slender' : 'broadleaf',
         x,
         y: groundHeight(x, z, flatRadius, relief),
         z,
@@ -163,7 +172,7 @@ export function scatterUndergrowth(
       if (edge < 0 || Math.hypot(x, z) > half + UNDERGROWTH_REACH) continue;
 
       const forest = forestNoise(x * 0.045, z * 0.045);
-      const fringe = smoothstep(0.34, 0.46, forest) * (1 - smoothstep(0.55, 0.7, forest));
+      const fringe = smoothstep(0.4, 0.5, forest) * (1 - smoothstep(0.54, 0.62, forest));
       const thicket = smoothstep(0.66, 0.74, thicketNoise(x * 0.11, z * 0.11));
       const rubble = smoothstep(0.72, 0.8, rubbleNoise(x * 0.12, z * 0.12));
       const meadow = smoothstep(0.42, 0.72, thicketNoise(x * 0.21 + 40, z * 0.21 + 9));

@@ -36,10 +36,11 @@ describe('scatterTrees', () => {
     expect(scatterTrees(8, 40, 110)).toEqual(trees);
   });
 
-  it('plante les deux essences, en nombre borné', () => {
+  it('plante les trois essences, en nombre borné', () => {
     expect(trees.length).toBeGreaterThan(100);
     expect(trees.length).toBeLessThanOrEqual(MAX_TREES);
     expect(trees.some((tree) => tree.kind === 'broadleaf')).toBe(true);
+    expect(trees.some((tree) => tree.kind === 'slender')).toBe(true);
     expect(trees.some((tree) => tree.kind === 'conifer')).toBe(true);
   });
 
@@ -54,8 +55,12 @@ describe('scatterTrees', () => {
     for (const tree of trees) expect(tree.y).toBe(terrainHeight(tree.x, tree.z, 40));
   });
 
-  it('reste borné sur la plus grande scène', () => {
-    expect(scatterTrees(12, 90, 264).length).toBeLessThanOrEqual(MAX_TREES);
+  it('reste borné sur la plus grande scène, sans atteindre le plafond (un côté resterait nu)', () => {
+    for (const [size, flat, reach] of [
+      [12, 90, 264],
+      [20, 90, 300],
+    ])
+      expect(scatterTrees(size, flat, reach).length).toBeLessThan(MAX_TREES);
   });
 });
 

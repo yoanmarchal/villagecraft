@@ -97,7 +97,7 @@ Mesuré en local (RTX 4090, Direct3D, image de 2458 × 1382, vue de l'île enti�
 - **Fichiers** : `treeGeometry.ts`, `Trees.tsx`, `landscape.ts`.
 - **Risque** : recouvrement de feuilles sur téléphone. Le budget de triangles testé est conservé.
 
-**Fait** (`foliageGlsl.ts`, `paintedBroadleafMiddle()`) : un ton par feuille, trois familles de vert par bosquet, ombre bleu-vert, soleil un peu tourné vers la caméra ; à mi-distance, de grandes feuilles remplacent les masses lisses dans le même budget de triangles. Au plus loin, les silhouettes simples restent : la brume les couvre. Rochers et buissons : non faits (option).
+**Fait** (`foliageGlsl.ts`, aujourd'hui `broadleafMiddle()`) : un ton par feuille, trois familles de vert par bosquet, ombre bleu-vert, soleil un peu tourné vers la caméra ; à mi-distance, de grandes feuilles remplacent les masses lisses dans le même budget de triangles. Au plus loin, les silhouettes simples restent : la brume les couvre. Rochers et buissons : non faits (option).
 
 ### 5. Ciel et lointain
 
@@ -205,6 +205,8 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - **Fichiers** : `treeGeometry.ts`, `landscape.ts`, `Trees.tsx`, `treeColliders.ts`.
 - **Risque** : la forme et le semis sont partagés avec le style réaliste, voir la question 1.
 - **Validé si** : aucun arbre « boule sur un bâton » à mi-distance, budget de triangles testé conservé.
+
+**Fait**, dans les deux styles : deux feuillus (`broadleaf` étalé, `slender` élancé), une branche par masse depuis la fourche (`CROWNS`), et la version à grandes feuilles à mi-distance partout. Les bosquets sont pleins jusqu'à 28 cases du village puis s'éclaircissent ; clairières presque nues entre eux. Coût : −8 % d'images par seconde en peint 20 × 20, 0 à −4 % ailleurs (RTX 4090). Reste : au loin (au-delà de 46 unités), les feuillus sont encore des masses simples, et les sapins ont une seule forme.
 
 ### D. Encre qui se voit
 

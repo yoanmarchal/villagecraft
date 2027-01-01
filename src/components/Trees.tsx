@@ -23,13 +23,7 @@ import type { Relief } from '../render/relief';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 import { PAINTED_FOLIAGE_ALBEDO } from '../render/paint/foliageGlsl';
-import {
-  LOD_DISTANCES,
-  paintedBroadleafMiddle,
-  treeShapes,
-  undergrowthShapes,
-  type TreeShapes,
-} from '../render/treeGeometry';
+import { LOD_DISTANCES, treeShapes, undergrowthShapes, type TreeShapes } from '../render/treeGeometry';
 
 interface TreesProps {
   gridSize: number;
@@ -218,6 +212,7 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
     const shadowMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const shapes: Record<LandscapeKind, TreeShapes> = {
       broadleaf: treeShapes('broadleaf'),
+      slender: treeShapes('slender'),
       conifer: treeShapes('conifer'),
       bush: undergrowthShapes('bush'),
       rock: undergrowthShapes('rock'),
@@ -227,19 +222,6 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
     return { material, shadowMaterial, shapes };
   });
   useLayoutEffect(() => setPainted(assets.material, painted), [assets, painted]);
-  // Mi-distance : de grandes feuilles en style peint, construites la première fois qu'il sert.
-  const shapes = useMemo(() => {
-    if (!painted) return assets.shapes;
-    const { levels, shadow } = assets.shapes.broadleaf;
-    const broadleaf: TreeShapes = { levels: [levels[0], paintedBroadleafMiddle(), levels[2]], shadow };
-    return { ...assets.shapes, broadleaf };
-  }, [assets, painted]);
-  useEffect(
-    () => () => {
-      if (shapes !== assets.shapes) shapes.broadleaf.levels[1].dispose();
-    },
-    [assets, shapes],
-  );
   useEffect(
     () => () => {
       assets.material.dispose();
@@ -252,13 +234,12 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
 
   return (
     <>
-      {(Object.keys(shapes) as LandscapeKind[]).map((kind) => (
+      {(Object.keys(assets.shapes) as LandscapeKind[]).map((kind) => (
         <TreeGroup
-          // Remonté au changement de style : ses niveaux changent de géométrie.
-          key={`${kind}-${painted}`}
+          key={kind}
           kind={kind}
           trees={trees}
-          shapes={shapes[kind]}
+          shapes={assets.shapes[kind]}
           material={assets.material}
           shadowMaterial={assets.shadowMaterial}
           shadowHalf={shadowHalf}

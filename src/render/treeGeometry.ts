@@ -21,8 +21,9 @@ export interface TreeShapes {
 
 /** Distance caméra où finit le niveau 0, puis le niveau 1. */
 export const LOD_DISTANCES: Record<LandscapeKind, readonly [number, number]> = {
-  broadleaf: [27, 48],
-  conifer: [27, 48],
+  broadleaf: [20, 46],
+  slender: [20, 46],
+  conifer: [20, 46],
   bush: [9, 21],
   rock: [14, 28],
   grass: [8, 18],
@@ -107,71 +108,105 @@ function withFoliage(volume: THREE.BufferGeometry, foliage: Foliage): THREE.Buff
   return merged;
 }
 
-/** Masses du houppier d'un feuillu : centre et rayon. */
-const BLOBS: ReadonlyArray<readonly [number, number, number, number]> = [
-  [0, 1.85, 0, 0.72],
-  [0.58, 1.55, 0.14, 0.48],
-  [-0.52, 1.62, -0.24, 0.52],
-  [0.08, 1.5, 0.58, 0.45],
-  [-0.1, 1.52, -0.58, 0.43],
-  [-0.14, 2.32, -0.06, 0.48],
-  [0.36, 2.16, 0.28, 0.4],
-  [-0.44, 2.02, 0.34, 0.38],
-];
-/** Aplatissement vertical des masses. */
-const BLOB_FLAT = 0.86;
-/** Plus sombre dessous et au cœur, plus clair au sommet. */
-const canopyShade = (y: number) => 0.5 + 0.5 * smoothstep(y, 1.1, 2.5);
+/** Feuillus : deux ports, un chêne étalé et un arbre élancé. */
+type Broadleaf = Exclude<TreeKind, 'conifer'>;
 
-function blobs(detail: number, scale: number, count: number, dim: number): THREE.BufferGeometry[] {
-  return BLOBS.slice(0, count).map(([x, y, z, radius]) => {
+/**
+ * Houppier d'un feuillu : des masses (centre, rayon) portées chacune par une
+ * branche partie de la fourche du tronc. Elles ne se touchent qu'à peine : le
+ * ciel passe entre elles, sinon l'arbre se lit comme une boule sur un bâton.
+ */
+interface Crown {
+  masses: ReadonlyArray<readonly [number, number, number, number]>;
+  /** Hauteur où partent les branches. */
+  fork: number;
+  /** Aplatissement vertical des masses. */
+  flat: number;
+  /** Centre du volume, d'où partent les normales. */
+  centre: number;
+  /** Du plus sombre (dessous) au plus clair (sommet). */
+  shade: readonly [number, number];
+}
+const CROWNS: Record<Broadleaf, Crown> = {
+  broadleaf: {
+    masses: [
+      [0.06, 2.42, -0.04, 0.5],
+      [0.78, 1.92, 0.2, 0.46],
+      [-0.74, 2.02, -0.26, 0.5],
+      [0.14, 1.72, 0.78, 0.4],
+      [-0.16, 1.82, -0.8, 0.42],
+      [-0.5, 1.5, 0.5, 0.3],
+    ],
+    fork: 0.85,
+    flat: 0.74,
+    centre: 1.65,
+    shade: [1.2, 2.6],
+  },
+  slender: {
+    masses: [
+      [0.04, 2.95, 0.02, 0.34],
+      [0.26, 2.42, 0.14, 0.4],
+      [-0.3, 2.2, -0.1, 0.4],
+      [0.12, 1.84, -0.34, 0.36],
+      [-0.1, 1.6, 0.36, 0.34],
+      [0.4, 1.56, 0.02, 0.28],
+    ],
+    fork: 1.1,
+    flat: 1.02,
+    centre: 2.1,
+    shade: [1.3, 3],
+  },
+};
+/** Plus sombre dessous et au cœur, plus clair au sommet. */
+const canopyShade = ({ shade }: Crown, y: number) => 0.5 + 0.5 * smoothstep(y, ...shade);
+
+function blobs(crown: Crown, detail: number, scale: number, dim: number): THREE.BufferGeometry[] {
+  return crown.masses.map(([x, y, z, radius]) => {
     const blob = new THREE.IcosahedronGeometry(radius * scale, detail);
     const position = blob.attributes.position;
     for (let k = 0; k < position.count; k += 1) {
       const [px, py, pz] = [position.getX(k), position.getY(k), position.getZ(k)];
       const noise = hash(Math.round(px * 99) + x, Math.round(py * 99) + y, Math.round(pz * 99) + z) - 0.5;
       const bump = 1 + 0.2 * lump(px + x, py + y, pz + z) + 0.16 * noise;
-      position.setXYZ(k, px * bump + x, py * bump * BLOB_FLAT + y, pz * bump + z);
+      position.setXYZ(k, px * bump + x, py * bump * crown.flat + y, pz * bump + z);
     }
-    return paint(blob, BROADLEAF_COLOR, (h) => dim * canopyShade(h));
+    return paint(blob, BROADLEAF_COLOR, (h) => dim * canopyShade(crown, h));
   });
 }
 
 function trunkOf(kind: TreeKind, sides: number): THREE.BufferGeometry {
   const { radius, top, height } = TREE_TRUNKS[kind];
-  const trunk = new THREE.CylinderGeometry(top, radius, height, sides, sides > 5 ? 4 : 1);
+  const trunk = new THREE.CylinderGeometry(top, radius, height, sides, sides > 5 ? 4 : 1, true);
   return paint(trunk.translate(0, height / 2, 0), TRUNK_COLOR);
 }
 
-/** Maîtresses branches d'un feuillu : [inclinaison, orientation, départ]. */
-const LIMBS = [
-  [0.55, 0.3, 0.8],
-  [0.6, 2.4, 0.92],
-  [0.5, 4.3, 0.98],
-  [0.45, 5.4, 0.72],
-];
+/** Une branche par masse, de la fourche au cœur du feuillage. */
+function limbs({ masses, fork }: Crown, sides: number): THREE.BufferGeometry[] {
+  return masses.map(([x, y, z, radius], i) => {
+    const from = new THREE.Vector3(0, fork + 0.06 * (i % 3), 0);
+    const to = new THREE.Vector3(x, y - radius * 0.2, z);
+    const limb = new THREE.CylinderGeometry(0.026, 0.062, from.distanceTo(to), sides, 1, true);
+    const turn = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      to.clone().sub(from).normalize(),
+    );
+    limb.applyQuaternion(turn).translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+    return paint(limb, TRUNK_COLOR);
+  });
+}
 
-function broadleafNear(): THREE.BufferGeometry {
-  const limbs = LIMBS.map(([lean, turn, from]) =>
-    paint(
-      new THREE.CylinderGeometry(0.022, 0.055, 0.95, 5)
-        .translate(0, 0.45, 0)
-        .rotateZ(lean)
-        .rotateY(turn)
-        .translate(0, from, 0),
-      TRUNK_COLOR,
-    ),
-  );
-  const volume = solid([trunkOf('broadleaf', 9), ...limbs, ...blobs(1, 0.7, BLOBS.length, 0.3)]);
+function broadleafNear(kind: Broadleaf): THREE.BufferGeometry {
+  const crown = CROWNS[kind];
+  const volume = solid([trunkOf(kind, 9), ...limbs(crown, 5), ...blobs(crown, 1, 0.66, 0.3)]);
 
   const foliage = new Foliage();
-  const centre = new THREE.Vector3(0, 1.7, 0);
+  const centre = new THREE.Vector3(0, crown.centre, 0);
   const out = new THREE.Vector3();
   const base = new THREE.Vector3();
   const normal = new THREE.Vector3();
   const along = new THREE.Vector3();
   const across = new THREE.Vector3();
-  BLOBS.forEach(([bx, by, bz, radius], b) => {
+  crown.masses.forEach(([bx, by, bz, radius], b) => {
     const sprigs = Math.round(640 * radius * radius);
     for (let i = 0; i < sprigs; i += 1) {
       // Répartition régulière sur la sphère (spirale de Fibonacci).
@@ -180,10 +215,10 @@ function broadleafNear(): THREE.BufferGeometry {
       const turn = i * 2.39996 + b;
       out.set(Math.cos(turn) * ring, v, Math.sin(turn) * ring);
       const reach = radius * (0.74 + 0.36 * hash(i, b, 1)) * (1 + 0.2 * lump(out.x + bx, out.y + by, out.z + bz));
-      base.set(bx + out.x * reach, by + out.y * reach * BLOB_FLAT, bz + out.z * reach);
+      base.set(bx + out.x * reach, by + out.y * reach * crown.flat, bz + out.z * reach);
       // Cachée au cœur d'une masse voisine : inutile de la dessiner.
-      const buried = BLOBS.some(
-        ([x, y, z, r], other) => other !== b && Math.hypot(base.x - x, (base.y - y) / BLOB_FLAT, base.z - z) < r * 0.8,
+      const buried = crown.masses.some(
+        ([x, y, z, r], other) => other !== b && Math.hypot(base.x - x, (base.y - y) / crown.flat, base.z - z) < r * 0.8,
       );
       if (buried) continue;
       normal.copy(base).sub(centre).normalize().lerp(out, 0.5).normalize();
@@ -194,7 +229,8 @@ function broadleafNear(): THREE.BufferGeometry {
         across.set(Math.cos(a), hash(i, b, leaf + 5) - 0.7, Math.sin(a)).normalize();
         along.copy(across).addScaledVector(out, 0.45).normalize();
         across.crossVectors(along, normal).normalize();
-        const tone = canopyShade(base.y) * smoothstep(reach / radius, 0.45, 1.1) * (0.95 + 0.5 * hash(i, b, leaf + 13));
+        const tone =
+          canopyShade(crown, base.y) * smoothstep(reach / radius, 0.45, 1.1) * (0.95 + 0.5 * hash(i, b, leaf + 13));
         const at = (t: number, w: number) =>
           base
             .clone()
@@ -295,20 +331,18 @@ function coniferNear(): THREE.BufferGeometry {
   return withFoliage(volume, foliage);
 }
 
-/**
- * Feuillu à mi-distance dans le style peint : de grandes touches autour d'un
- * cœur sombre, plutôt que des masses lisses. Même budget que ces masses.
- */
-export function paintedBroadleafMiddle(): THREE.BufferGeometry {
-  const volume = solid([trunkOf('broadleaf', 4), ...blobs(0, 0.86, BLOBS.length, 0.62)]);
+/** Feuillu à mi-distance : de grandes feuilles autour d'un cœur sombre ; des masses lisses feraient des ballons. */
+function broadleafMiddle(kind: Broadleaf): THREE.BufferGeometry {
+  const crown = CROWNS[kind];
+  const volume = solid([trunkOf(kind, 4), ...limbs(crown, 3), ...blobs(crown, 0, 0.84, 0.62)]);
   const foliage = new Foliage();
-  const centre = new THREE.Vector3(0, 1.7, 0);
+  const centre = new THREE.Vector3(0, crown.centre, 0);
   const out = new THREE.Vector3();
   const base = new THREE.Vector3();
   const normal = new THREE.Vector3();
   const along = new THREE.Vector3();
   const across = new THREE.Vector3();
-  BLOBS.forEach(([bx, by, bz, radius], b) => {
+  crown.masses.forEach(([bx, by, bz, radius], b) => {
     const sprigs = Math.round(140 * radius * radius);
     for (let i = 0; i < sprigs; i += 1) {
       const v = 1 - (2 * (i + 0.5)) / sprigs;
@@ -316,14 +350,14 @@ export function paintedBroadleafMiddle(): THREE.BufferGeometry {
       const turn = i * 2.39996 + b;
       out.set(Math.cos(turn) * ring, v, Math.sin(turn) * ring);
       const reach = radius * (0.88 + 0.2 * hash(i, b, 1));
-      base.set(bx + out.x * reach, by + out.y * reach * BLOB_FLAT, bz + out.z * reach);
+      base.set(bx + out.x * reach, by + out.y * reach * crown.flat, bz + out.z * reach);
       normal.copy(base).sub(centre).normalize().lerp(out, 0.5).normalize();
       const a = hash(i, b, 2) * Math.PI * 2;
       across.set(Math.cos(a), hash(i, b, 5) - 0.7, Math.sin(a)).normalize();
       along.copy(across).addScaledVector(out, 0.35).normalize();
       across.crossVectors(along, normal).normalize();
       const length = 0.27 + 0.13 * hash(i, b, 9);
-      const tone = canopyShade(base.y) * (0.85 + 0.4 * hash(i, b, 13));
+      const tone = canopyShade(crown, base.y) * (0.85 + 0.4 * hash(i, b, 13));
       const at = (t: number, w: number) =>
         base
           .clone()
@@ -341,14 +375,11 @@ export function paintedBroadleafMiddle(): THREE.BufferGeometry {
 }
 
 export function treeShapes(kind: TreeKind): TreeShapes & { shadow: THREE.BufferGeometry } {
-  if (kind === 'broadleaf') {
+  if (kind !== 'conifer') {
+    const crown = CROWNS[kind];
     return {
-      levels: [
-        broadleafNear(),
-        solid([trunkOf(kind, 5), ...blobs(1, 1.03, BLOBS.length, 0.92)]),
-        solid([trunkOf(kind, 3), ...blobs(0, 1.12, 5, 0.9)]),
-      ],
-      shadow: solid([trunkOf(kind, 5), ...blobs(1, 0.84, BLOBS.length, 1)]),
+      levels: [broadleafNear(kind), broadleafMiddle(kind), solid([trunkOf(kind, 3), ...blobs(crown, 0, 1.08, 0.9)])],
+      shadow: solid([trunkOf(kind, 4), ...limbs(crown, 3), ...blobs(crown, 1, 0.86, 1)]),
     };
   }
   return {
