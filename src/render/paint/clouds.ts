@@ -7,7 +7,7 @@
  */
 
 import * as THREE from 'three';
-import { hash2 } from '../landscape';
+import { hash3 } from '../../utils/noise';
 
 /** Raccordable en largeur (azimut) ; en hauteur, de l'horizon à `CLOUD_TOP` (radians). */
 export const CLOUD_WIDTH = 2048;
@@ -22,7 +22,7 @@ const LIGHT = [-0.48, 0.72, 0.5];
 export function paintClouds(width = CLOUD_WIDTH, height = CLOUD_HEIGHT): Uint8Array<ArrayBuffer> {
   const data = new Uint8Array(width * height * 2);
   let salt = 0;
-  const random = () => hash2((salt += 1), 77, 3);
+  const random = () => hash3((salt += 1), 77, 3);
 
   /** Une tête : sphère éclairée, fondue au-dessous de `foot`. */
   const head = (cx: number, cy: number, radius: number, foot: number, tall: number) => {

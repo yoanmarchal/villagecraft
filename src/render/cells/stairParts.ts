@@ -21,7 +21,8 @@ import { varyColorBrightness } from '../../colorPalettes';
 import { meters } from '../../config/scale';
 import { FACE_ROTATION_Y, type HollowShape } from '../../utils/cellUtils';
 import { offsetPolygon, signedArea, type Point } from '../../utils/polygon';
-import { boxGeo, cylinderGeo, prismGeo, wedgeGeo } from '../geometryCache';
+import { boxGeo, cylinderGeo } from '../geometry/primitives';
+import { prismGeo, wedgeGeo } from '../geometry/prisms';
 import { mul, part, xform, type MaterialSpec, type Part, type Vec3 } from '../parts';
 import type { CellContext } from './context';
 import {

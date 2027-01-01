@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { shades, varyColorBrightness } from '../../colorPalettes';
-import { boxGeo } from '../geometryCache';
+import { boxGeo } from '../geometry/primitives';
 import { mul, part, xform, type Part } from '../parts';
 import { stoneCourseParts } from './masonryParts';
 

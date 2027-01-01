@@ -9,7 +9,8 @@
 
 import type { RoundTown } from '../town';
 import { createValueNoise } from '../utils/noise';
-import { groundHeight, hash2 } from './landscape';
+import { hash3 } from '../utils/noise';
+import { groundHeight } from './landscape';
 import type { Relief } from './relief';
 import { RIVER_GLSL, riverCells, WATER_LEVEL, WATER_MARGIN, waterLevelAt } from './river';
 import { meters } from '../config/scale';
@@ -142,8 +143,8 @@ export function scatterTufts(
   const nz = Math.ceil((halfZ + TUFT_RING) / TUFT_SPACING);
   for (let iz = -nz; iz <= nz; iz += 1) {
     for (let ix = -nx; ix <= nx; ix += 1) {
-      const x = (ix + hash2(ix, iz, 21) - 0.5) * TUFT_SPACING;
-      const z = (iz + hash2(ix, iz, 22) - 0.5) * TUFT_SPACING;
+      const x = (ix + hash3(ix, iz, 21) - 0.5) * TUFT_SPACING;
+      const z = (iz + hash3(ix, iz, 22) - 0.5) * TUFT_SPACING;
       const edge = town ? Math.hypot(x, z) - town.radius : Math.max(Math.abs(x) - halfX, Math.abs(z) - halfZ);
       if (edge > TUFT_RING) continue;
       // Dans la grille, l'herbe ne pousse que sur les berges.
@@ -153,11 +154,11 @@ export function scatterTufts(
       }
       // Plus clairsemées en s'éloignant : la couronne n'a pas de bord visible.
       const clump = Math.max(0, clumpNoise(x * 0.9, z * 0.9) - 0.42) * 3.5;
-      if (hash2(ix, iz, 23) > clump * (1 - Math.max(0, edge) / TUFT_RING)) continue;
+      if (hash3(ix, iz, 23) > clump * (1 - Math.max(0, edge) / TUFT_RING)) continue;
       const y = groundHeight(x, z, flatRadius, relief);
       if (y < waterLevelAt(river, x, z) + 0.06) continue;
-      const scale = 0.5 + 0.35 * Math.min(1, clump) + 0.45 * hash2(ix, iz, 24);
-      tufts.push({ x, y, z, scale, rotation: hash2(ix, iz, 25) * Math.PI * 2 });
+      const scale = 0.5 + 0.35 * Math.min(1, clump) + 0.45 * hash3(ix, iz, 24);
+      tufts.push({ x, y, z, scale, rotation: hash3(ix, iz, 25) * Math.PI * 2 });
     }
   }
   return tufts;

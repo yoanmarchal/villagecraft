@@ -23,7 +23,7 @@
 import { BlockType } from '../types';
 import { CELL_CORNERS, type CellFace } from '../utils/cellUtils';
 import { pointInPolygon, type Point, type Polygon } from '../utils/polygon';
-import { FLOOR_T, OPENING_SIZES, WALL_T } from '../render/geometryCache';
+import { FLOOR_T, OPENING_SIZES, WALL_T } from '../render/geometry/shells';
 import type { CellContext } from '../render/cells/context';
 import { doorSteps, openingScale } from '../render/cells/doors';
 import {

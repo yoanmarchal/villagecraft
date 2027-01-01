@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { FLOOR_T, hollowSheetGeo, hollowShellGeo, innerContourXZ, WALL_T, type OpeningSpec } from './geometryCache';
+import { FLOOR_T, hollowSheetGeo, hollowShellGeo, innerContourXZ, WALL_T, type OpeningSpec } from './geometry/shells';
 import { getRoundedRectContourPoints, type CellFace } from '../utils/cellUtils';
 import { pointInPolygon, rect, type Point } from '../utils/polygon';
 import { EXTERIOR_SUPPORT } from './growMaterial';

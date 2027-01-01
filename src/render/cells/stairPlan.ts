@@ -29,7 +29,7 @@ import { BlockType, type GridCell } from '../../types';
 import { FACE_ROTATION_Y, getCell, isGableRoofCell, type CellFace } from '../../utils/cellUtils';
 import { findRooms } from '../../utils/roomLamps';
 import { offsetPolygon, polygonInside, polygonsOverlap, type Point, type Polygon } from '../../utils/polygon';
-import { FLOOR_T, innerContourXZ, OPENING_SIZES, WALL_T } from '../geometryCache';
+import { FLOOR_T, innerContourXZ, OPENING_SIZES, WALL_T } from '../geometry/shells';
 import { meters } from '../../config/scale';
 import type { CellContext } from './context';
 import { openingKindsOf } from './openings';

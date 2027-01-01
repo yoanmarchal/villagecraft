@@ -25,8 +25,10 @@ import type { GridCell } from '../../types';
 import type { CellFace, CellLookup, CornerRadii } from '../../utils/cellUtils';
 import { getCell, getFaceCorners } from '../../utils/cellUtils';
 import { BlockType } from '../../types';
-import { ashlarStoneGeo, roundedBoxGeo, STONE_EDGE, STONE_JOINT } from '../geometryCache';
+import { roundedBoxGeo } from '../geometry/primitives';
+import { ashlarStoneGeo, STONE_EDGE, STONE_JOINT } from '../geometry/stones';
 import { asDetail, mul, type Part, part, xform } from '../parts';
+import { hash3 } from '../../utils/noise';
 
 /** Assises par étage : pierres d'une trentaine de centimètres de haut en moyenne pour une case de 2,8 m (le parement suit la case, config/scale.ts). */
 export const MASONRY_COURSES = 9;
@@ -104,13 +106,6 @@ export interface MasonryFace {
    * bouts sont toujours de vrais bords ; `radii` est alors à son échelle.
    */
   extent?: number;
-}
-
-/** Hash entier → [0, 1), stable (jamais Math.random : même grille → mêmes pierres). */
-function hash3(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**

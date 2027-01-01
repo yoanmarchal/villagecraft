@@ -8,7 +8,7 @@
  * colonnes descendent jusqu'au terrain (decorations.ts).
  */
 
-import { shapedBoxGeo } from '../geometryCache';
+import { shapedBoxGeo } from '../geometry/prisms';
 import { part, xform, type Part } from '../parts';
 import type { CellFace } from '../../utils/cellUtils';
 import { masonryFacesOf, masonryParts } from './masonryParts';

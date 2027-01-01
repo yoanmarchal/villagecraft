@@ -8,7 +8,7 @@ import { BlockType } from '../../types';
 import { FACE_ROTATION_Y, getCell } from '../../utils/cellUtils';
 import { findRooms } from '../../utils/roomLamps';
 import { offsetPolygon, pointInPolygon } from '../../utils/polygon';
-import { innerContourXZ, OPENING_SIZES, WALL_T } from '../geometryCache';
+import { innerContourXZ, OPENING_SIZES, WALL_T } from '../geometry/shells';
 import type { Part } from '../parts';
 import type { CellContext } from './context';
 import { DOOR_PASSAGE_DEPTH, STAIR_FLOOR_Y, stairObstacles } from './stairPlan';

@@ -5,7 +5,7 @@ import { buildVillage } from '../buildVillage';
 import { pickRenderSettings } from '../renderSettings';
 import { useControlStore } from '../../store/controlStore';
 import { FACE_ROTATION_Y, getColumnTop, type CellFace } from '../../utils/cellUtils';
-import { FLOOR_T, OPENING_SIZES, WALL_T, type OpeningSpec } from '../geometryCache';
+import { FLOOR_T, OPENING_SIZES, WALL_T, type OpeningSpec } from '../geometry/shells';
 import type { Part } from '../parts';
 import type { CellContext } from './context';
 import { interiorParts } from './interiorParts';

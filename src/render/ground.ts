@@ -20,7 +20,7 @@ import { isFlatRelief, reliefBound, reliefHeight, type Relief } from './relief';
 import { waterLevelAt } from './river';
 import type { RoundTown } from '../town';
 
-type ToWorld = (x: number, y: number, z: number) => [number, number, number];
+export type ToWorld = (x: number, y: number, z: number) => [number, number, number];
 
 export interface Ground {
   relief: Relief;

@@ -31,7 +31,8 @@ import {
   type CellLookup,
 } from '../../utils/cellUtils';
 import { shades } from '../../colorPalettes';
-import { archBodyGeo, archCircle, archVoussoirGeo, archVoussoirMidX, cornerFilletGeo } from '../geometryCache';
+import { archBodyGeo, archCircle, archVoussoirGeo, archVoussoirMidX } from '../geometry/arches';
+import { cornerFilletGeo } from '../geometry/prisms';
 import { masonryFacesOf, masonryParts } from './masonryParts';
 import { mul, part, xform, type MaterialSpec, type Part } from '../parts';
 import { gableRoofParts, type RoofEnd } from './roofCellParts';

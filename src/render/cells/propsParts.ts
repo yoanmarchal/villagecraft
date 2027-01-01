@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { varyColorBrightness } from '../../colorPalettes';
 import type { CellLookup } from '../../utils/cellUtils';
-import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
+import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometry/primitives';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
 import { isYardCell, PAVING_TOP, streetCells, townColumns, type PavedExtent } from './pavingParts';
@@ -25,6 +25,7 @@ import { slopeAt, type HeightFn } from './drape';
 import { clothesLine } from './laundryParts';
 import { HUMAN_SCALE } from '../../config/scale';
 import { PLACE_RADIUS, PLACE_ROWS } from '../../town';
+import { hash3 } from '../../utils/noise';
 
 /** Part des cases de cour qui reçoivent un objet. */
 const PROP_DENSITY = 0.34;
@@ -34,6 +35,10 @@ const PROP_DENSITY = 0.34;
  * leur côté aval ne flotte pas.
  */
 const PROP_FOOT = 0.14;
+/** Demi-emprise du potager (barrière), avant mise à l'échelle. */
+const GARDEN_HALF = [0.47, 0.4] as const;
+/** Terrain en pente : épaisseur de terre ajoutée sous le potager. */
+const GARDEN_SUNK = 0.06;
 
 const WOOD = '#7a5a3c';
 const WOOD_DARK = '#5a4230';
@@ -44,13 +49,6 @@ const LEAVES = ['#5d8239', '#6a9440', '#4f7634'];
 const WOOD_MAT = { roughness: 0.9 };
 const IRON_MAT = { roughness: 0.55, metalness: 0.5 };
 const LEAF_MAT = { roughness: 0.95 };
-
-/** Hash entier → [0, 1), stable. */
-function hash3(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 const key = (x: number, z: number) => `${x},${z}`;
 
@@ -315,11 +313,16 @@ function trough(settings: RenderSettings): Part[] {
   ];
 }
 
-/** Potager : carré de terre bêchée en sillons, choux et rames de haricots, clos d'une barrière ouverte d'un côté. */
-function garden(seed: number): Part[] {
-  const [halfX, halfZ] = [0.47, 0.4];
+/**
+ * Potager : carré de terre bêchée en sillons, choux et rames de haricots, clos d'une barrière ouverte d'un côté.
+ * `sunk` : ce dont la terre descend sous y = 0, pour un sol bombé ou creux dessous.
+ */
+function garden(seed: number, sunk: number): Part[] {
+  const [halfX, halfZ] = GARDEN_HALF;
   const soil = '#6b5440';
-  const parts: Part[] = [part(boxGeo(0.84, 0.07, 0.7), soil, { roughness: 1 }, xform([0, 0.035, 0]))];
+  const parts: Part[] = [
+    part(boxGeo(0.84, 0.07 + sunk, 0.7), soil, { roughness: 1 }, xform([0, (0.07 - sunk) / 2, 0])),
+  ];
   const rows = [-0.24, -0.08, 0.08, 0.24];
   rows.forEach((z, row) => {
     parts.push(
@@ -532,6 +535,26 @@ export function propsParts(
     result.push({ x, z, parts: asObstacle(parts) });
   };
 
+  /**
+   * Trop large pour rester de niveau : le potager suit la pente par
+   * cisaillement vertical (terre et lisses penchent, les piquets restent droits).
+   */
+  const layOnSlope = (x: number, z: number, parts: Part[], matrix: THREE.Matrix4, heightAt: HeightFn) => {
+    const reach = GARDEN_HALF[1] * HUMAN_SCALE;
+    const [east, west, south, north] = [
+      heightAt(reach, 0),
+      heightAt(-reach, 0),
+      heightAt(0, reach),
+      heightAt(0, -reach),
+    ];
+    const [sx, sz] = [(east - west) / (2 * reach), (south - north) / (2 * reach)];
+    const lift = PAVING_TOP + (east + west + south + north) / 4;
+    matrix.multiply(new THREE.Matrix4().makeScale(HUMAN_SCALE, HUMAN_SCALE, HUMAN_SCALE));
+    matrix.premultiply(new THREE.Matrix4().set(1, 0, 0, 0, sx, 1, sz, lift, 0, 0, 1, 0, 0, 0, 0, 1));
+    for (const p of parts) p.matrix.premultiply(matrix);
+    result.push({ x, z, parts: asObstacle(parts) });
+  };
+
   for (const k of wells) {
     const [x, z] = k.split(',').map(Number);
     place(x, z, well(settings), xform([0, 0, 0], [0, hash3(x, z, 5) < 0.5 ? 0 : Math.PI / 2, 0]));
@@ -568,11 +591,14 @@ export function propsParts(
                   : pick < 0.72
                     ? trough(settings)
                     : pick < 0.88
-                      ? garden(seed)
+                      ? garden(seed, groundOf ? GARDEN_SUNK : 0)
                       : washing(seed);
     // Un potager emplit sa case : d'équerre, l'entrée d'un côté ou de l'autre.
     if (pick >= 0.72 && pick < 0.88) {
-      place(x, z, parts, xform([0, 0, 0], [0, (seed % 4) * (Math.PI / 2), 0]));
+      const turn = xform([0, 0, 0], [0, (seed % 4) * (Math.PI / 2), 0]);
+      const heightAt = groundOf?.(x, z);
+      if (heightAt) layOnSlope(x, z, parts, turn, heightAt);
+      else place(x, z, parts, turn);
       continue;
     }
     // Légèrement décalé et tourné : jamais au cordeau, mais toujours dans sa case.

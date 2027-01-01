@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { HollowShape } from '../utils/cellUtils';
 import { signedArea, type Polygon } from '../utils/polygon';
-import { boxGeo, geometryCacheSize, hollowSheetGeo, innerContourXZ, MAX_CACHED_GEOMETRIES } from './geometryCache';
+import { boxGeo } from './geometry/primitives';
+import { hollowSheetGeo, innerContourXZ } from './geometry/shells';
+import { geometryCacheSize, MAX_CACHED_GEOMETRIES } from './geometryCache';
 
 describe('geometryCache', () => {
   it('partage la même géométrie pour les mêmes paramètres', () => {

@@ -7,7 +7,7 @@
  */
 
 import * as THREE from 'three';
-import { hash2 } from '../landscape';
+import { hash3 } from '../../utils/noise';
 
 export const DAB_TEXTURE_SIZE = 512;
 
@@ -26,11 +26,11 @@ export function paintDabs(size = DAB_TEXTURE_SIZE): Uint8Array<ArrayBuffer> {
     let seed = layer * 5000;
     for (const [count, length] of DAB_SIZES) {
       for (let i = 0; i < count; i += 1, seed += 1) {
-        const cx = hash2(seed, 1, 0) * size;
-        const cy = hash2(seed, 2, 0) * size;
-        const angle = (hash2(seed, 3, 0) - 0.5) * 1.3;
-        const value = hash2(seed, 4, 0) * 255;
-        const halfLength = (length * size * (0.7 + 0.6 * hash2(seed, 5, 0))) / 2;
+        const cx = hash3(seed, 1, 0) * size;
+        const cy = hash3(seed, 2, 0) * size;
+        const angle = (hash3(seed, 3, 0) - 0.5) * 1.3;
+        const value = hash3(seed, 4, 0) * 255;
+        const halfLength = (length * size * (0.7 + 0.6 * hash3(seed, 5, 0))) / 2;
         const halfWidth = halfLength * 0.42;
         const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
         const reach = Math.ceil(halfLength + halfWidth);
@@ -39,7 +39,7 @@ export function paintDabs(size = DAB_TEXTURE_SIZE): Uint8Array<ArrayBuffer> {
             const along = ((x - cx) * cos + (y - cy) * sin) / halfLength;
             const across = ((y - cy) * cos - (x - cx) * sin) / halfWidth;
             // Bout sec : chaque poil du pinceau s'arrête à sa propre distance.
-            const bristle = hash2(seed, 10 + Math.round((across + 1) * 5), 0);
+            const bristle = hash3(seed, 10 + Math.round((across + 1) * 5), 0);
             const body = 1 - Math.max(Math.abs(across), along > 0 ? along / (0.7 + 0.3 * bristle) : -along);
             const cover = Math.min(1, body * 6);
             if (cover <= 0) continue;

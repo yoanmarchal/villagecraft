@@ -7,7 +7,7 @@
 import { varyColorBrightness } from '../../colorPalettes';
 import { meters } from '../../config/scale';
 import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
-import { boxGeo, cylinderGeo } from '../geometryCache';
+import { boxGeo, cylinderGeo } from '../geometry/primitives';
 import { part, xform, type Part } from '../parts';
 import { riverCentre, WATER_LEVEL, type River } from '../river';
 import type { RoundTown } from '../../town';
