@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { varyColorBrightness } from '../../colorPalettes';
 import type { CellLookup } from '../../utils/cellUtils';
-import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
+import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometry/primitives';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
 import { isYardCell, PAVING_TOP, streetCells, townColumns, type PavedExtent } from './pavingParts';
@@ -25,6 +25,7 @@ import { slopeAt, type HeightFn } from './drape';
 import { clothesLine } from './laundryParts';
 import { HUMAN_SCALE } from '../../config/scale';
 import { PLACE_RADIUS, PLACE_ROWS } from '../../town';
+import { hash3 } from '../../utils/noise';
 
 /** Part des cases de cour qui reçoivent un objet. */
 const PROP_DENSITY = 0.34;
@@ -48,13 +49,6 @@ const LEAVES = ['#5d8239', '#6a9440', '#4f7634'];
 const WOOD_MAT = { roughness: 0.9 };
 const IRON_MAT = { roughness: 0.55, metalness: 0.5 };
 const LEAF_MAT = { roughness: 0.95 };
-
-/** Hash entier → [0, 1), stable. */
-function hash3(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 const key = (x: number, z: number) => `${x},${z}`;
 

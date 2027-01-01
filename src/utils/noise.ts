@@ -14,9 +14,12 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-/** Valeur pseudo-aléatoire stable dans [0, 1) pour un point entier du réseau. */
-function latticeValue(seed: number, x: number, z: number): number {
-  let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(seed, 1442695041);
+/**
+ * Hash de trois entiers → [0, 1), stable (jamais Math.random : un village ou
+ * un paysage ne doit pas changer d'une construction à l'autre).
+ */
+export function hash3(a: number, b: number, c: number): number {
+  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
@@ -34,10 +37,10 @@ export function createValueNoise(seed: number): (x: number, z: number) => number
     const z0 = Math.floor(z);
     const tx = smoothstep(x - x0);
     const tz = smoothstep(z - z0);
-    const a = latticeValue(octaveSeed, x0, z0);
-    const b = latticeValue(octaveSeed, x0 + 1, z0);
-    const c = latticeValue(octaveSeed, x0, z0 + 1);
-    const d = latticeValue(octaveSeed, x0 + 1, z0 + 1);
+    const a = hash3(x0, z0, octaveSeed);
+    const b = hash3(x0 + 1, z0, octaveSeed);
+    const c = hash3(x0, z0 + 1, octaveSeed);
+    const d = hash3(x0 + 1, z0 + 1, octaveSeed);
     const top = a + (b - a) * tx;
     const bottom = c + (d - c) * tx;
     return top + (bottom - top) * tz;

@@ -1,65 +1,15 @@
-/**
- * Décorations d'angle communes (quoins) + protection associée.
- * Ex-cornerDecorations.tsx, porté en builders de parts. La détection de
- * coin exposé est mutualisée via `isCornerExposed` (cellUtils).
- */
+/** Chaînes d'angle (quoins) des bâtiments. */
 
-import type { GridCell } from '../../types';
-import type { CellFace, CellLookup } from '../../utils/cellUtils';
-import { CELL_CORNERS, hasOccupiedCell, isCornerExposed } from '../../utils/cellUtils';
+import type { CellFace } from '../../utils/cellUtils';
+import { CELL_CORNERS, hasOccupiedCell } from '../../utils/cellUtils';
 import { varyColorBrightness } from '../../colorPalettes';
-import { roundedBoxGeo } from '../geometryCache';
+import { roundedBoxGeo } from '../geometry/primitives';
 import { part, xform, type Part } from '../parts';
 import type { CellContext } from './context';
 import { courseBed, MASONRY_COURSES, type MasonryHole } from './masonryParts';
 
 /** Joint entre deux pierres d'angle : celui que l'utilisateur a validé (le parement, lui, est plus serré). */
 export const QUOIN_JOINT = 0.006;
-
-/**
- * True si une pierre placée en (x ± w/2) sur `face` empiéterait sur un quoin.
- * Utilisé par les zones protégées des stone patches.
- */
-export function isQuoinProtected(
-  cell: GridCell,
-  lookup: CellLookup,
-  isIsolated: boolean,
-  face: string,
-  x: number,
-  w: number,
-  margin: number,
-): boolean {
-  if (isIsolated) return false;
-
-  const isNearLeft = x - w / 2 < -0.5 + margin;
-  const isNearRight = x + w / 2 > 0.5 - margin;
-  if (!isNearLeft && !isNearRight) return false;
-
-  const checkEdge = (isLeftEdge: boolean): boolean => {
-    let dx = 0;
-    let dz = 0;
-
-    if (face === 'front') {
-      dz = 1;
-      dx = isLeftEdge ? -1 : 1;
-    } else if (face === 'back') {
-      dz = -1;
-      dx = isLeftEdge ? -1 : 1;
-    } else if (face === 'left') {
-      dx = -1;
-      dz = isLeftEdge ? -1 : 1;
-    } else if (face === 'right') {
-      dx = 1;
-      dz = isLeftEdge ? -1 : 1;
-    }
-
-    return isCornerExposed(lookup, cell, dx, dz);
-  };
-
-  if (isNearLeft && checkEdge(true)) return true;
-  if (isNearRight && checkEdge(false)) return true;
-  return false;
-}
 
 // En dessous de ce rayon, le coin est considéré "carré" : pierres d'angle
 // en harpe (longue sur une face, courte sur l'autre, en alternance) ; au-delà,

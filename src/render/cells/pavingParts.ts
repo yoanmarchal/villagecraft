@@ -20,10 +20,12 @@
 import * as THREE from 'three';
 import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
 import { CELL_METERS, meters } from '../../config/scale';
-import { boxGeo, COBBLE_SHAPES, cobbleGeo, EARTH_HEMS, earthHemGeo, STONE_EDGE } from '../geometryCache';
+import { boxGeo } from '../geometry/primitives';
+import { COBBLE_SHAPES, cobbleGeo, EARTH_HEMS, earthHemGeo, STONE_EDGE } from '../geometry/stones';
 import { mul, part, xform, type Part } from '../parts';
 import { drapeMatrix, type HeightFn } from './drape';
 import { sectorsAt, type RoundTown } from '../../town';
+import { hash3 } from '../../utils/noise';
 
 /** Lit de terre et de sable, visible entre les pavés. */
 const BEDDING_COLOR = '#857a6a';
@@ -75,13 +77,6 @@ const HEM_SUNK = 0.008;
 const BEDDING_PATCHES = 3;
 /** Ville ronde : dalles du lit de pose sur un tour complet (un pas de 6°). */
 const BEND_PATCHES = 60;
-
-/** Hash entier → [0, 1), stable (jamais Math.random : même village → mêmes pavés). */
-function hash3(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 /** Largeur moyenne des pavés du rang `row`. */
 const cobbleWidth = (row: number) => WIDTH_MIN + (WIDTH_MAX - WIDTH_MIN) * hash3(row, 1, 5);

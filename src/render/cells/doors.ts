@@ -11,7 +11,7 @@
 import { FACE_ROTATION_Y, getFaceCorners, type CellFace, type CornerRadii } from '../../utils/cellUtils';
 import { polygonsOverlap, type Polygon } from '../../utils/polygon';
 import { meters } from '../../config/scale';
-import { OPENING_SIZES, WALL_T, type OpeningKind } from '../geometryCache';
+import { OPENING_SIZES, WALL_T, type OpeningKind } from '../geometry/shells';
 import type { DoorHinge, Vec3 } from '../parts';
 import type { CellContext } from './context';
 import { faceFramePoint, stairObstacles } from './stairPlan';

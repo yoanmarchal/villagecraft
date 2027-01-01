@@ -13,18 +13,8 @@
 
 import type { CellFace } from '../../utils/cellUtils';
 import { varyColorBrightness } from '../../colorPalettes';
-import {
-  boxGeo,
-  cylinderGeo,
-  FLOOR_T,
-  floorPatchesGeo,
-  hollowKey,
-  hollowSheetGeo,
-  innerContourXZ,
-  torusArcGeo,
-  type FloorPatch,
-  type OpeningSpec,
-} from '../geometryCache';
+import { boxGeo, cylinderGeo, floorPatchesGeo, torusArcGeo, type FloorPatch } from '../geometry/primitives';
+import { FLOOR_T, hollowKey, hollowSheetGeo, innerContourXZ, type OpeningSpec } from '../geometry/shells';
 import { asDetail, asInterior, part, xform, type Part } from '../parts';
 import { offsetPolygon, outsideSpans, outsideSpansOfBeam, type Point, type Polygon } from '../../utils/polygon';
 import { BEAM_WOOD, FLAGSTONE, FLOOR_WOOD, furnitureParts, HOOD_REACH } from './furnitureParts';

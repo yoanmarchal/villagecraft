@@ -8,20 +8,9 @@
 
 import { FACE_ROTATION_Y, getFaceCorners, type CellFace } from '../../utils/cellUtils';
 import { varyColorBrightness, shades } from '../../colorPalettes';
-import {
-  ashlarStoneGeo,
-  boxesGeo,
-  boxGeo,
-  frameWithHoleGeo,
-  OPENING_SIZES,
-  roundedBoxGeo,
-  STONE_EDGE,
-  torusArcGeo,
-  WALL_T,
-  type BoxSpec,
-  type OpeningKind,
-  type OpeningSpec,
-} from '../geometryCache';
+import { boxesGeo, boxGeo, frameWithHoleGeo, roundedBoxGeo, torusArcGeo, type BoxSpec } from '../geometry/primitives';
+import { OPENING_SIZES, WALL_T, type OpeningKind, type OpeningSpec } from '../geometry/shells';
+import { ashlarStoneGeo, STONE_EDGE } from '../geometry/stones';
 import { asDetail, asInterior, mul, part, xform, type DoorHinge, type MaterialSpec, type Part } from '../parts';
 import { shellParts } from './shellParts';
 import { quoinHoles } from './decorations';

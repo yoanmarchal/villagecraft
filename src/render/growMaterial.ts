@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 import { ROUND_SECTORS_GLSL } from '../town';
 import { createReliefUniforms, type ReliefUniforms } from './reliefUniforms';
-import { FLOOR_T } from './geometryCache';
+import { FLOOR_T } from './geometry/shells';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';
 import { injectPaint } from './paint/toneGlsl';
 import { injectStreetLight } from './streetLight';

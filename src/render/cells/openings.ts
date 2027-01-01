@@ -9,7 +9,7 @@
 import { BlockType, type GridCell } from '../../types';
 import { getFaceCorners, type CellFace } from '../../utils/cellUtils';
 import type { RoomLamp } from '../../utils/roomLamps';
-import { WALL_T, type OpeningKind } from '../geometryCache';
+import { WALL_T, type OpeningKind } from '../geometry/shells';
 import type { CellContext } from './context';
 
 type OpeningContext = Pick<CellContext, 'cell' | 'exposedFaces' | 'isIsolated' | 'isRampart' | 'doorFace'>;

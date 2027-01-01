@@ -7,7 +7,8 @@
  * spécifique à chaque type de cellule (voir AGENTS.md).
  */
 
-import { hollowShellGeo, shapedBoxGeo, type OpeningSpec } from '../geometryCache';
+import { shapedBoxGeo } from '../geometry/prisms';
+import { hollowShellGeo, type OpeningSpec } from '../geometry/shells';
 import { part, type Part } from '../parts';
 import { quoinParts } from './decorations';
 import { interiorParts } from './interiorParts';

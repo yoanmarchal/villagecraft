@@ -6,10 +6,11 @@
 
 import { getCell, isHollowType, type CellLookup } from '../../utils/cellUtils';
 import { meters } from '../../config/scale';
-import { boxGeo, clothGeo } from '../geometryCache';
+import { boxGeo, clothGeo } from '../geometry/primitives';
 import { part, xform, type Part } from '../parts';
 import type { HeightFn } from './drape';
 import { townColumns, type PavedExtent } from './pavingParts';
+import { hash3 } from '../../utils/noise';
 
 /** Part des passages étroits qui reçoivent une corde. */
 const LINE_DENSITY = 0.5;
@@ -19,13 +20,6 @@ const MAX_SPAN = 3;
 const LINE_HEIGHTS = [3.1, 2.95, 2.8, 3.3, 3.6, 4].map(meters);
 /** Lin, draps délavés, toile teinte : presque neutres, l'étalonnage les ravive. */
 const CLOTHS = ['#e6dfd0', '#d9d2c2', '#aeb9bf', '#c2a08c', '#d3c3ae'];
-
-/** Hash entier → [0, 1), stable. */
-function hash3(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 /** Corde le long de x, de −length/2 à length/2, attachée à `height`, et son linge. */
 export function clothesLine(length: number, height: number, seed: number): Part[] {
