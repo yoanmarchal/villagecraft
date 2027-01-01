@@ -12,7 +12,7 @@ import { useControlStore } from '../store/controlStore';
 import { bend, sectorsAt } from '../town';
 import type { CellFace } from '../utils/cellUtils';
 import { VillageGrid } from '../villageGrid';
-import { roundWorld } from './roundWorld';
+import { bandBoxes, roundWorld } from './roundWorld';
 import { WALKER_RADIUS } from './walkConfig';
 import { createWalker, findSpawn, isFree, stepWalker, type WalkerState } from './walker';
 import { createBoxWorld, type Vec3, type WalkWorld } from './walkWorld';
@@ -153,6 +153,22 @@ describe('marcher dans une ville ronde', () => {
       Array.from({ length: 51 }, (_, i) => point(i + 1)),
     );
     expect(reached).toBe(51);
+  });
+
+  it('un perron qui dépasse le milieu de la rue arrête là où on le voit, et nulle part ailleurs', () => {
+    // Anneau 2 (rang 3) : trois marches vers le centre, au-delà de la limite entre les deux bandes (2,5).
+    const steps = [0, 1, 2].flatMap((i) => [10.25, 0, 2.2 + i * 0.25, 10.75, 0.6, 2.45 + i * 0.25]);
+    const { town: round } = VillageGrid.round(2, GRID_HEIGHT);
+    const world = roundWorld(
+      createBoxWorld(bandBoxes(steps, 3), () => 0, 50),
+      round!,
+    );
+    for (const z of [2.3, 2.45, 2.55, 2.8]) {
+      for (let sector = 0; sector < 41; sector += 0.5) {
+        const [x, wz] = bend(sector, z, sectorsAt(3));
+        expect(isFree(world, x, 0, wz), `secteur ${sector}, rang ${z}`).toBe(sector !== 10.5);
+      }
+    }
   });
 
   it('bute sur le puits de la place, et réapparaît à côté', () => {

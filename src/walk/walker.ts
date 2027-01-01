@@ -110,6 +110,25 @@ function supportHeight(world: WalkWorld, x: number, y: number, z: number, solids
 }
 
 /**
+ * Descendu par le côté d'un perron, le promeneur garde l'épaule dans la
+ * marche qu'il quitte. Un volume déjà entamé n'arrête que ce qui s'y
+ * enfonce : on s'en écarte, ou on le longe — sinon on y resterait prisonnier.
+ */
+function leaves(box: Aabb, [x, , z]: Vec3, stand: number, axis: 0 | 2, delta: number): boolean {
+  const r = blockingRadius(box, x, stand, z);
+  if (r === 0) return false;
+  // Recouvrement sur un axe, et sens qui en sort.
+  const overlap = (at: number, i: 0 | 2) => {
+    const low = at + r - box.min[i];
+    const high = box.max[i] - (at - r);
+    return low < high ? { depth: low, out: -1 } : { depth: high, out: 1 };
+  };
+  const [alongX, alongZ] = [overlap(x, 0), overlap(z, 2)];
+  const [own, other] = axis === 0 ? [alongX, alongZ] : [alongZ, alongX];
+  return own.depth > other.depth || Math.sign(delta) === own.out;
+}
+
+/**
  * Déplace `position` de `delta` sur l'axe `axis` (0 = x, 2 = z), s'arrête
  * contre ce qui dépasse une marche — à la hauteur où l'on se tiendra là
  * (marche montée : la tête doit passer). Retourne false si bloqué.
@@ -132,7 +151,7 @@ function moveAxis(world: WalkWorld, position: Vec3, axis: 0 | 2, delta: number, 
   let blocked = false;
   for (const box of solids) {
     const r = blockingRadius(box, next[0], stand, next[2]);
-    if (r === 0) continue;
+    if (r === 0 || leaves(box, position, stand, axis, delta)) continue;
     blocked = true;
     // Arrêt contre la face la plus proche dans le sens du mouvement.
     limit = delta > 0 ? Math.min(limit, box.min[axis] - r - SKIN) : Math.max(limit, box.max[axis] + r + SKIN);

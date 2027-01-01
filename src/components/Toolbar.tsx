@@ -283,6 +283,9 @@ export function Toolbar() {
     showToast('Screenshot saved');
   };
 
+  // Au doigt, le bas de l'écran est aux pouces : WalkTouchControls a son propre bouton de retour.
+  if (walking && isTouchOnly()) return null;
+
   return (
     <div className="toolbar-dock">
       <div className="toast" role="status" aria-live="polite">
@@ -379,17 +382,14 @@ export function Toolbar() {
           >
             <MotionIcon />
           </ToolButton>
-          {/* Promenade : souris + clavier (pointer lock), pas encore de commandes tactiles. */}
-          {!isTouchOnly() && (
-            <ToolButton
-              text="Walk"
-              label={walking ? 'Walk mode: back to the orbit view (F)' : 'Walk through the village (F)'}
-              pressed={walking}
-              onClick={() => setViewMode(walking ? 'orbit' : 'walk')}
-            >
-              <WalkIcon />
-            </ToolButton>
-          )}
+          <ToolButton
+            text="Walk"
+            label={walking ? 'Walk mode: back to the orbit view (F)' : 'Walk through the village (F)'}
+            pressed={walking}
+            onClick={() => setViewMode(walking ? 'orbit' : 'walk')}
+          >
+            <WalkIcon />
+          </ToolButton>
         </div>
 
         <div className="tool-group">

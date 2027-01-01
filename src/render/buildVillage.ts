@@ -638,13 +638,17 @@ function collectVillageParts(
   // Bâtiment par bâtiment : un bâtiment inchangé (lui et l'anneau de cases qui
   // l'entoure) reprend ses pièces du cache, sans relancer contextes ni builders.
   const fresh = new Map<string, BuildingOutput>();
+  // Ville ronde : chaque volume se range dans la bande de l'anneau qui le porte, jamais d'après sa seule position.
+  const fileColliders = (boxes: number[], row: number) => {
+    for (const value of town ? bandBoxes(boxes, row) : boxes) colliders.push(value);
+  };
   for (const building of villageBuildings(cells)) {
     const signature = cache ? buildingSignature(building, lookup, terrain) : '';
     let output = cache?.buildings.get(signature);
     if (!output) output = buildingParts(building.cells);
     if (cache) fresh.set(signature, output);
     collected.push(...output.parts);
-    for (const value of output.colliders) colliders.push(value);
+    fileColliders(output.colliders, building.cells[0].z);
     chimneys.push(...output.chimneys);
   }
   if (cache) cache.buildings = fresh;
@@ -693,26 +697,27 @@ function collectVillageParts(
     ]) {
       const [wx, , wz] = toWorldPosition(x, 0, z);
       translation.makeTranslation(wx, 0, wz);
-      addParts(collected, parts, x, z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined, explore ? colliders : undefined);
+      const solids: number[] = [];
+      addParts(collected, parts, x, z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined, explore ? solids : undefined);
+      fileColliders(solids, z);
     }
   }
   if (!town) return { parts: collected, colliders, chimneys };
 
-  // Ville ronde : volumes de la bande, puis ce qui est posé droit dans le monde — le puits de la place.
-  const solids = bandBoxes(colliders);
+  // Ville ronde : ce qui est posé droit dans le monde — le puits de la place, les ponts.
   translation.makeTranslation(0, terrain ? terrain.heightAt(0, 0) : 0, 0);
   const centre = new THREE.Vector3().setFromMatrixPosition(translation);
-  addParts(collected, placeWell(settings), 0, -1, centre, 0, 0, undefined, explore ? solids : undefined, 0);
+  addParts(collected, placeWell(settings), 0, -1, centre, 0, 0, undefined, explore ? colliders : undefined, 0);
   if (river && terrain) {
     translation.identity();
     const moored = quay && mooringAt(quay, river, [0, 0], terrain.heightAt);
     const bridged = spans.map((span) => bridgeBetween(span, river, [0, 0], terrain.heightAt, settings.wallBaseColor));
     for (const { parts, colliders: boxes } of [...bridged, ...(moored ? [moored] : [])]) {
       addParts(collected, parts, 0, -1, new THREE.Vector3(), 0, 0, undefined, undefined, 0);
-      if (explore) for (const value of boxes) solids.push(value);
+      if (explore) for (const value of boxes) colliders.push(value);
     }
   }
-  return { parts: collected, colliders: solids, chimneys };
+  return { parts: collected, colliders, chimneys };
 }
 
 /** Boîte englobante de chaque géométrie du cache (calculée à part : on ne touche pas aux géométries partagées). */
