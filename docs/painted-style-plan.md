@@ -231,3 +231,10 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - Écart entre la première image peinte et les suivantes (0,2 % des pixels) : trouver la cause.
 - Essai sur un vrai téléphone en 20 × 20, puis choix du style par défaut.
 - Mêmes contrôles qu'à la première passe. Une étape n'est « faite » que si son critère est vérifié sur une capture placée à côté de celle de Shadeland, et les écarts sont dits dans le compte rendu.
+
+**Bilan.** Première image peinte : l'écart vient de l'occlusion ambiante (N8AO), qui varie de ±2/255 d'une image à l'autre et que le filtre pinceau amplifie ; invisible, laissé tel quel. Reste à faire : l'essai sur un vrai téléphone en 20 × 20 et le choix du style par défaut (le réaliste pour l'instant). À côté de la capture de Shadeland, il manque encore :
+
+- des couleurs plus claires et plus saturées, surtout à l'ombre ;
+- des sapins moins sombres et de formes variées ;
+- des feuillages lointains faits de feuilles plutôt que de masses simples ;
+- un trait sans scintillement en mouvement.
