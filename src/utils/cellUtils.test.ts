@@ -88,7 +88,7 @@ describe('isRampart', () => {
 });
 
 describe('getCornerRadii', () => {
-  const SHAPE = { isolatedWallRadius: 0.22, connectedWallExposedRadius: 0.1, connectedWallInteriorRadius: 0.3 };
+  const SHAPE = { isolatedWallRadius: 0.22, connectedWallExposedRadius: 0.1 };
   // Bloc 2 × 2 en (2..3, 2..3) et une aile en (4, 2) : un angle rentrant en (4, 3).
   const grid = new VillageGrid(7, 10, 7);
   for (const [x, z] of [
@@ -102,10 +102,10 @@ describe('getCornerRadii', () => {
   const lookup = makeCellLookup(grid.getOccupiedCells());
   const radiiAt = (x: number, z: number) => getCornerRadii(lookup, getCell(lookup, x, 0, z)!, SHAPE);
 
-  it('arrondit les angles saillants et les jonctions sur une façade droite', () => {
+  it('arrondit les angles saillants, pas les jonctions sur une façade droite', () => {
     expect(radiiAt(2, 2).backLeft).toBe(0.1); // angle du bloc
-    expect(radiiAt(3, 2).backLeft).toBe(0.3); // façade arrière, jonction avec (2, 2)
-    expect(radiiAt(2, 2).backRight).toBe(0.3); // et symétriquement
+    expect(radiiAt(3, 2).backLeft).toBe(0); // façade arrière, jonction avec (2, 2)
+    expect(radiiAt(2, 2).backRight).toBe(0); // et symétriquement
   });
 
   it('garde vifs les coins au cœur d’un bloc et les angles rentrants', () => {

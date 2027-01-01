@@ -78,6 +78,11 @@ export function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   return getGeo(`box|${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
 }
 
+/** Drap pendu sous l'origine, assez découpé pour onduler au vent (motion.ts). */
+export function clothGeo(w: number, h: number, d: number): THREE.BufferGeometry {
+  return getGeo(`cloth|${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d, 2, 4, 1).translate(0, -h / 2, 0));
+}
+
 /** Boîte d'un assemblage : centre (x, y, z), puis cotes (largeur, hauteur, profondeur). */
 export type BoxSpec = readonly [x: number, y: number, z: number, w: number, h: number, d: number];
 
@@ -305,9 +310,9 @@ const MIN_PASSAGE = 0.06;
  * (rayon du mur − épaisseur) entre deux murs, ou entaillés d'un pilier
  * d'angle (coin rentrant). Parcours BR → FR → FL → BL.
  *
- * Coin de jonction (un côté ouvert, l'autre fermé, coin extérieur arrondi —
- * « interior corner roundness ») : la façade y fait une gorge jusqu'au
- * voisin. La cavité la contourne en gardant un mur de `WALL_T` (arc
+ * Coin de jonction (un côté ouvert, l'autre fermé, coin extérieur arrondi) :
+ * une tour garde en haut le rayon de sa base, même accolée plus haut à une
+ * maison bâtie sur une arche. La façade y fait une gorge jusqu'au voisin. La cavité la contourne en gardant un mur de `WALL_T` (arc
  * intérieur, puis quart de cercle autour du fond de la gorge) et ne rejoint
  * le voisin qu'en deçà ; carrée jusqu'au bord, elle crevait le mur. Si les
  * gorges des deux coins d'un côté ouvert ne laissent plus de passage

@@ -21,10 +21,9 @@ export const PAINTED_FOLIAGE_ALBEDO = `
     diffuseColor.rgb *= mix(vec3(1.15), leafHue, leaf) * (1.0 + 0.07 * vcDab.x);
 
     vcEdgeAmount = 0.35;
-    // Rocher (repéré à sa clarté) : une arête d'encre par facette, comme la pierre du village.
+    // Rocher (repéré à sa clarté) : encré comme la pierre du village, pas comme une feuille.
     float stone = (1.0 - leaf) * smoothstep(0.1, 0.16, leafLight);
-    vec3 stoneNormal = inverseTransformDirection(normalize(vNormal), viewMatrix);
-    vcInkId = mix(0.3, 0.675 + 0.225 * dot(stoneNormal, vec3(0.78, 0.5, 0.376)), stone);
+    vcInkId = mix(0.3, 0.675, stone);
     vcSunBend = 0.4;
     vcShadeHue = mix(vec3(1.0), vec3(0.88, 1.12, 1.08), leaf);
     vcDetailHeight = 0.0;

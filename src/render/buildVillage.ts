@@ -62,6 +62,7 @@ import { isFlatRelief, reliefFor, type Relief } from './relief';
 import type { RenderSettings } from './renderSettings';
 import { bend, roundTown, sectorsAt } from '../town';
 import { bendFlat, cutForBend } from './bendGeometry';
+import { CLOTH_ANGLE_STEPS } from './motion';
 import { bandBoxes } from '../walk/roundWorld';
 import { cellColliders } from '../walk/cellColliders';
 
@@ -749,6 +750,18 @@ function isFinitePart(p: Part): boolean {
   return true;
 }
 
+/** Orientation (modulo un demi-tour) de la normale d'un drap, en monde, en crans de `CLOTH_ANGLE_STEPS`. */
+function clothAngleCode({ matrix, sectors }: PositionedPart): number {
+  const e = matrix.elements;
+  let [x, z] = [e[8], e[10]];
+  if (sectors) {
+    const [, , sin, cos] = bend(e[12], e[14], sectors);
+    [x, z] = [x * cos + z * sin, z * cos - x * sin];
+  }
+  const steps = Math.round((Math.atan2(z, x) / Math.PI) * CLOTH_ANGLE_STEPS);
+  return ((steps % CLOTH_ANGLE_STEPS) + CLOTH_ANGLE_STEPS) % CLOTH_ANGLE_STEPS;
+}
+
 /**
  * Fusionne des parts en un BufferGeometry unique, en écrivant directement
  * dans des tableaux typés (pas de clone de géométrie intermédiaire). Les
@@ -763,7 +776,8 @@ function isFinitePart(p: Part): boolean {
  *  - aCell    : Int16 × 4 = (pivot de la cellule : x et z × 64, y × 100 ; w) avec
  *    w = code × 4 + mode d'éclairage intérieur (0, 1 coque, 2 aménagement) ;
  *    code = hauteur de chute × 100 (mode 0) ou décalage vers le chandelier
- *    de la pièce, (dx + 16) × 32 + (dz + 16) (mode > 0 : une pièce ne tombe pas).
+ *    de la pièce, (dx + 16) × 32 + (dz + 16) (mode > 0 : une pièce ne tombe pas) ;
+ *    pour le linge, pivot = point d'accroche et code = orientation (motion.ts).
  *    En plan les pivots sont sur des demi-unités (toWorldPosition), exacts ;
  *    au 64e d'unité dans une ville ronde, où la géométrie est courbée ici ; en
  *    hauteur, au centième (niveau du bâtiment sur un terrain en pente, voir
@@ -828,11 +842,11 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
     const r = Math.round(color.r * 255);
     const g = Math.round(color.g * 255);
     const b = Math.round(color.b * 255);
-    const [pivotX, pivotZ] = p.sectors
-      ? bend(p.cellCenter.x, p.cellCenter.z, p.sectors)
-      : [p.cellCenter.x, p.cellCenter.z];
+    // Linge : le pivot est le point d'accroche du drap, et le code son orientation (motion.ts).
+    const pivot = p.mat.cloth ? v.setFromMatrixPosition(p.matrix) : p.cellCenter;
+    const [pivotX, pivotZ] = p.sectors ? bend(pivot.x, pivot.z, p.sectors) : [pivot.x, pivot.z];
     const cx = Math.round(pivotX * 64);
-    const cy = Math.round(p.cellCenter.y * 100);
+    const cy = Math.round(pivot.y * 100);
     const cz = Math.round(pivotZ * 64);
     // w = code × 4 + mode d'éclairage intérieur (décodé dans growMaterial.ts).
     // Code : hauteur de chute × 100 hors pièces (seuls les toits tombent) ;
@@ -840,7 +854,7 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
     const fall =
       p.interiorMode > 0
         ? ((p.lampDx + 16) * 32 + (p.lampDz + 16)) * 4 + p.interiorMode
-        : Math.round(p.fallHeight * 100) * 4;
+        : (p.mat.cloth ? clothAngleCode(p) : Math.round(p.fallHeight * 100)) * 4;
 
     for (let i = 0; i < count; i++) {
       const o = (offset + i) * 3;

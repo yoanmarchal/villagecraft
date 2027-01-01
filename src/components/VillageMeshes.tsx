@@ -24,6 +24,7 @@ import {
 import { matKey, type MaterialSpec } from '../render/parts';
 import { pickRenderSettings } from '../render/renderSettings';
 import type { Relief } from '../render/relief';
+import { setMotion, SWAY } from '../render/motion';
 import { streetLightUniforms } from '../render/streetLight';
 import { setPainted } from '../render/paint/toneGlsl';
 import { requestShadowUpdate, takeShadowUpdate } from '../render/shadowRefresh';
@@ -119,7 +120,7 @@ function createMaterialSet(mat: MaterialSpec, relief: ReliefUniforms): GrowMater
       // ne rend que les faces arrière (sinon acné sur les murs fins).
       shadowSide: mat.doubleSide ? THREE.BackSide : null,
     },
-    { detail, masonry: detail && mat.masonry === true, relief },
+    { detail, masonry: detail && mat.masonry === true, cloth: mat.cloth === true, relief },
   );
 }
 
@@ -264,6 +265,15 @@ export function VillageMeshes({
     }
     invalidate();
   }, [groups, materials, painted, shownRelief, invalidate]);
+
+  // Le linge bouge au vent quand la scène est animée (motion.ts).
+  useLayoutEffect(() => {
+    for (const { mat } of groups) {
+      const set = mat.cloth && materials.get(matKey(mat));
+      if (set) setMotion(set.material, animated ? SWAY.cloth : null);
+    }
+    invalidate();
+  }, [groups, materials, animated, invalidate]);
 
   // Libère les matériaux qui ne servent plus (et tous au démontage).
   useEffect(() => {

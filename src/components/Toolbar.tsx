@@ -371,8 +371,8 @@ export function Toolbar() {
             text="Motion"
             label={
               animated
-                ? 'Motion: stop water, smoke and leaves'
-                : 'Motion: water, smoke and leaves move (uses more battery)'
+                ? 'Motion: stop water, smoke, leaves and laundry'
+                : 'Motion: water, smoke, leaves and laundry move (uses more battery)'
             }
             pressed={animated}
             onClick={() => useControlStore.setState({ animated: !animated })}

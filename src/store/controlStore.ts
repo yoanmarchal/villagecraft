@@ -120,7 +120,6 @@ export interface CellRoofState {
 export interface CellShapeState {
   isolatedWallRadius: number;
   connectedWallExposedRadius: number;
-  connectedWallInteriorRadius: number;
 }
 
 export interface CellTransitionState {
@@ -234,7 +233,6 @@ const DEFAULT_STATE: GridState &
 
   isolatedWallRadius: 0.22,
   connectedWallExposedRadius: 0.1,
-  connectedWallInteriorRadius: 0.0,
 
   blockTransitionEnabled: true,
 };
@@ -322,6 +320,8 @@ export function migrateControlState(persisted: unknown, version: number): Persis
   // v6 → v7 : le style peint devient le défaut des nouveaux venus ; qui avait
   // des réglages enregistrés d'avant les styles garde l'image qu'il connaît.
   if (version < 7) state.renderStyle ??= 'realistic';
+  // v7 → v8 : les jonctions de deux cases sur une façade droite restent vives, ce n'est plus un réglage.
+  if (version < 8) delete state.connectedWallInteriorRadius;
   if (version < 3) {
     const defaults = DEFAULT_STATE as unknown as PersistedState;
     for (const [key, oldDefault] of Object.entries(V2_CHANGED_DEFAULTS)) {
@@ -349,7 +349,7 @@ export const useControlStore = create<ControlState>()(
     }),
     {
       name: 'voxel-control-panel',
-      version: 7,
+      version: 8,
       migrate: (persisted, version) => migrateControlState(persisted, version) as unknown as ControlState,
     },
   ),

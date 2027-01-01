@@ -42,11 +42,10 @@ export interface CornerRadii {
 export interface CornerRadiusSettings {
   isolatedWallRadius: number;
   connectedWallExposedRadius: number;
-  connectedWallInteriorRadius: number;
 }
 
 export function getCornerRadii(lookup: CellLookup, cell: GridCell, shape: CornerRadiusSettings): CornerRadii {
-  const { isolatedWallRadius, connectedWallExposedRadius, connectedWallInteriorRadius } = shape;
+  const { isolatedWallRadius, connectedWallExposedRadius } = shape;
 
   if (isTowerColumn(lookup, cell)) {
     // C'est la base de la tour qui décide, une fois pour toutes, quels côtés
@@ -56,40 +55,23 @@ export function getCornerRadii(lookup: CellLookup, cell: GridCell, shape: Corner
     // brutalement d'anguleux à rond en cours de tour. Les côtés jamais
     // accolés à la base restent pleinement arrondis sur toute la hauteur.
     const base = getColumnBase(lookup, cell);
-    return buildCornerRadii(lookup, base, isolatedWallRadius, connectedWallInteriorRadius);
+    return buildCornerRadii(lookup, base, isolatedWallRadius);
   }
 
   // Les murs qui ont 1 ou plusieurs murs adjacents doivent être "presque un angle droit" sur leurs parties exposées
-  return buildCornerRadii(lookup, cell, connectedWallExposedRadius, connectedWallInteriorRadius);
+  return buildCornerRadii(lookup, cell, connectedWallExposedRadius);
 }
 
 /**
- * Rayon de chaque coin, d'après les cases autour du point de coin (les deux
- * voisines de côté et la diagonale) :
- *  - aucune voisine de côté : angle saillant du bâtiment → `exposedRadius` ;
- *  - une seule, diagonale vide : jonction de deux cases sur une façade droite
- *    → `interiorRadius` (réglage « interior corner roundness » : une gorge
- *    entre les deux, que la cavité des blocs creux contourne, voir
- *    `innerSectionXZ`) ;
- *  - sinon (coin au cœur d'un bloc, ou angle rentrant du bâtiment) : vif.
- *    Arrondi, il creusait un puits à travers les planchers au milieu d'un
- *    bloc, ou une entaille dans l'angle rentrant. La règle est symétrique :
- *    deux cases voisines arrondissent ou non leur coin commun ensemble.
+ * Rayon de chaque coin : `exposedRadius` à un angle saillant du bâtiment
+ * (aucune voisine de côté), vif partout ailleurs. Arrondi, un coin au cœur
+ * d'un bloc creusait un puits à travers les planchers, un angle rentrant une
+ * entaille, et la jonction de deux cases d'une façade une gorge.
  */
-function buildCornerRadii(
-  lookup: CellLookup,
-  cell: GridCell,
-  exposedRadius: number,
-  interiorRadius: number,
-): CornerRadii {
+function buildCornerRadii(lookup: CellLookup, cell: GridCell, exposedRadius: number): CornerRadii {
   const { x, y, z } = cell;
   const has = (dx: number, dz: number) => hasOccupiedCell(lookup, x + dx, y, z + dz);
-  const corner = (dx: number, dz: number) => {
-    const sideX = has(dx, 0);
-    const sideZ = has(0, dz);
-    if (!sideX && !sideZ) return exposedRadius;
-    return sideX !== sideZ && !has(dx, dz) ? interiorRadius : 0;
-  };
+  const corner = (dx: number, dz: number) => (has(dx, 0) || has(0, dz) ? 0 : exposedRadius);
   const backLeft = corner(-1, -1);
   const backRight = corner(1, -1);
   const frontLeft = corner(-1, 1);

@@ -37,6 +37,7 @@ import {
   DETAIL_VERTEX_APPLY,
   DETAIL_VERTEX_DECLARATIONS,
 } from './surfaceDetail';
+import { injectClothSway } from './motion';
 
 export const POP_DURATION = 0.45;
 /**
@@ -103,7 +104,7 @@ const CAVITY_HALF_HEIGHT = (0.5 - FLOOR_T + 0.005).toFixed(3);
  * de la cavité regardent l'axe (valeur négative) ; tableaux des ouvertures et
  * bords de trémie en sont bien plus près. L'ancien test — distance à l'axe
  * le long de la normale, < 0,5 − WALL_T — prenait pour la pièce le fond des
- * gorges des jonctions arrondies (« interior corner roundness ») : enduit et
+ * gorges d'une tour accolée en hauteur (voir `innerSectionXZ`) : enduit et
  * lumière de la lampe derrière les pierres, une bande jaune sur la façade.
  */
 export const EXTERIOR_SUPPORT = 0.45;
@@ -274,6 +275,8 @@ export interface GrowMaterialOptions {
   detail?: boolean;
   /** Fond de mur teinté en mortier (voir `MaterialSpec.masonry`) ; suppose `detail`. */
   masonry?: boolean;
+  /** Linge qui bouge au vent quand la scène est animée (voir `MaterialSpec.cloth`). */
+  cloth?: boolean;
   /**
    * Relief du terrain (reliefUniforms.ts) : uniforms partagés, à
    * régler en place. Sert à salir le pied des murs au ras du sol réel.
@@ -283,7 +286,7 @@ export interface GrowMaterialOptions {
 
 export function createGrowMaterialSet(
   params: THREE.MeshStandardMaterialParameters,
-  { detail = false, masonry = false, relief = createReliefUniforms() }: GrowMaterialOptions = {},
+  { detail = false, masonry = false, cloth = false, relief = createReliefUniforms() }: GrowMaterialOptions = {},
 ): GrowMaterialSet {
   const growUniforms: GrowUniforms = { uTime: { value: performance.now() / 1000 }, uEnabled: { value: 1 } };
   // Objet uniform créé ici et non à la compilation : une mise à jour avant
@@ -293,7 +296,8 @@ export function createGrowMaterialSet(
   const material = new THREE.MeshStandardMaterial(params);
   // three partage les programmes dont `onBeforeCompile` a le même texte :
   // sans clé distincte, les variantes avec et sans détail se confondraient.
-  material.customProgramCacheKey = () => `grow${detail ? '-detail' : ''}${masonry ? '-masonry' : ''}`;
+  material.customProgramCacheKey = () =>
+    `grow${detail ? '-detail' : ''}${masonry ? '-masonry' : ''}${cloth ? '-cloth' : ''}`;
   if (masonry) {
     // Les faces de cavité de la coque (même critère que l'éclairage intérieur) restent enduites.
     material.defines = { ...material.defines, VC_MASONRY: '', VC_EXTERIOR_SUPPORT: EXTERIOR_SUPPORT_GLSL };
@@ -311,6 +315,7 @@ export function createGrowMaterialSet(
       );
       injectPaint(shader, material);
     }
+    if (cloth) injectClothSway(shader);
     material.userData.shader = shader;
   };
 

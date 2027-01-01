@@ -6,7 +6,7 @@
 
 import { getCell, isHollowType, type CellLookup } from '../../utils/cellUtils';
 import { meters } from '../../config/scale';
-import { boxGeo } from '../geometryCache';
+import { boxGeo, clothGeo } from '../geometryCache';
 import { part, xform, type Part } from '../parts';
 import type { HeightFn } from './drape';
 import { townColumns, type PavedExtent } from './pavingParts';
@@ -54,11 +54,11 @@ export function clothesLine(length: number, height: number, seed: number): Part[
     const fall = meters(hash3(seed, i, 73) < 0.5 ? 0.5 : 0.75);
     parts.push(
       part(
-        boxGeo(+width.toFixed(3), +fall.toFixed(3), meters(0.025)),
+        clothGeo(+width.toFixed(3), +fall.toFixed(3), meters(0.025)),
         CLOTHS[Math.floor(hash3(seed, i, 74) * CLOTHS.length)],
-        { roughness: 1 },
+        { roughness: 1, cloth: true },
         // Un peu gonflé d'un côté : un drap ne pend pas au fil à plomb.
-        xform([(t - 0.5) * length, drop(t) - fall / 2, 0], [(hash3(seed, i, 75) - 0.5) * 0.24, 0, 0]),
+        xform([(t - 0.5) * length, drop(t), 0], [(hash3(seed, i, 75) - 0.5) * 0.24, 0, 0]),
       ),
     );
   }

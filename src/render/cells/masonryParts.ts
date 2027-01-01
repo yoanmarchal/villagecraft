@@ -187,8 +187,10 @@ const PALETTE_SIZE = 14;
 function stonePalette(base: string): string[] {
   let palette = paletteCache.get(base);
   if (!palette) {
-    const warm = new THREE.Color(1.07, 0.99, 0.88);
-    const cool = new THREE.Color(0.94, 0.99, 1.06);
+    // Écart de teinte très faible : le style peint le creuse (puissance 2,5, surfaceDetail.ts),
+    // et un même mur tournait au patchwork orange et bleu. La clarté fait la variété.
+    const warm = new THREE.Color(1.02, 0.997, 0.965);
+    const cool = new THREE.Color(0.985, 0.997, 1.01);
     palette = Array.from({ length: PALETTE_SIZE }, (_, i) => {
       // Plus ou moins claire, tirant sur l'ocre ou le gris ; une sur sept nettement plus sombre.
       const tone = (i % 7 === 6 ? 0.72 : 0.84) + 0.24 * hash3(i, 11, 3);
@@ -284,8 +286,8 @@ export function masonryParts(
     // Étendue de la face en abscisse déroulée : jusqu'au bord de la cellule,
     // ou jusqu'à la diagonale du coin arrondi (l'autre moitié de l'arc
     // revient à la face voisine) — tout l'arc si la face voisine n'a pas de
-    // parement, parce qu'une case est bâtie devant : c'est la gorge d'une
-    // jonction arrondie (« interior corner roundness »), qui restait nue au fond.
+    // parement, parce qu'une case est bâtie devant : c'est la gorge entre
+    // une tour et la maison sur arche accolée en hauteur, qui restait nue au fond.
     const [radiusNeg, radiusPos] = getFaceCorners(face, radii, 'numeric');
     const rounded = (r: number) => r > 0.001;
     const [sideNeg, sidePos] = ADJACENT_FACES[face];

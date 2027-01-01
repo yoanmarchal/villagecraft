@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { useControlStore } from '../store/controlStore';
 import { VillageGrid } from '../villageGrid';
 import { VillageChunkCache } from './buildVillage';
-import { injectSway, setMotion } from './motion';
+import { CLOTH_ANGLE_STEPS, injectClothSway, injectSway, setMotion } from './motion';
 import { pickRenderSettings } from './renderSettings';
 
 describe('scène animée', () => {
@@ -27,11 +27,13 @@ describe('scène animée', () => {
 
   it('n’ajoute au shader que du code sous VC_MOTION', () => {
     const before = THREE.ShaderLib.standard.vertexShader;
-    const shader = { uniforms: {}, vertexShader: before };
-    injectSway(shader);
-    const still = shader.vertexShader.replace(/#ifdef VC_MOTION[\s\S]*?#endif/g, '');
-    expect(shader.vertexShader.match(/#ifdef VC_MOTION/g)).toHaveLength(2);
-    expect(still.replace(/\s+/g, ' ')).toBe(before.replace(/\s+/g, ' '));
+    for (const inject of [injectSway, injectClothSway]) {
+      const shader = { uniforms: {}, vertexShader: before };
+      inject(shader);
+      const still = shader.vertexShader.replace(/#ifdef VC_MOTION[\s\S]*?#endif/g, '');
+      expect(shader.vertexShader).not.toBe(before);
+      expect(still.replace(/\s+/g, ' ')).toBe(before.replace(/\s+/g, ' '));
+    }
   });
 });
 
@@ -64,4 +66,41 @@ describe('bouches de cheminée', () => {
     }
     expect(build()).toEqual(first);
   });
+});
+
+describe('linge', () => {
+  const settings = pickRenderSettings(useControlStore.getState());
+
+  for (const [town, grid] of [
+    ['carrée', new VillageGrid(12, 10, 12)],
+    ['ronde', VillageGrid.round(2, 10)],
+  ] as const) {
+    it(`forme son propre groupe, chaque drap pendu sous son point d’accroche (ville ${town})`, () => {
+      grid.generateTerrain(undefined, 3);
+      const extent = { width: grid.extent, depth: grid.extent, rings: grid.rings };
+      const groups = new VillageChunkCache()
+        .build(grid.getOccupiedCells(), (x, y, z) => grid.toWorldPosition(x, y, z), settings, extent)
+        .filter(({ mat }) => mat.cloth);
+      let cloths = 0;
+      for (const { geometry } of groups) {
+        const position = geometry.getAttribute('position');
+        const normal = geometry.getAttribute('normal');
+        const cell = geometry.getAttribute('aCell');
+        for (let i = 0; i < position.count; i += 1) {
+          const [hx, hy, hz] = [cell.getX(i) / 64, cell.getY(i) / 100, cell.getZ(i) / 64];
+          // Un drap est centré sous son point d'accroche, et pend sous sa corde.
+          expect(Math.hypot(position.getX(i) - hx, position.getZ(i) - hz)).toBeLessThan(0.16);
+          expect(position.getY(i)).toBeLessThan(hy + 0.02);
+          // Le code est l'orientation de sa grande face : aucune normale horizontale n'est de biais.
+          const angle = (Math.floor(cell.getW(i) / 4) * Math.PI) / CLOTH_ANGLE_STEPS;
+          const flat = Math.hypot(normal.getX(i), normal.getZ(i));
+          if (flat < 0.9) continue;
+          const across = Math.abs((normal.getX(i) * Math.cos(angle) + normal.getZ(i) * Math.sin(angle)) / flat);
+          expect(Math.min(across, 1 - across)).toBeLessThan(0.08);
+          cloths += 1;
+        }
+      }
+      expect(cloths).toBeGreaterThan(0);
+    });
+  }
 });
