@@ -61,6 +61,17 @@ const TILE_LIFT = 0.016;
 const TILE_LAP = 0.03;
 const TILE_GAP = 0.006;
 
+/**
+ * Bout d'un pan le long du faîtage. Deux pans qui se suivent ne doivent jamais
+ * occuper la même bande : leurs tuiles, dans le même plan, s'emmêlaient.
+ * - `free` : pignon ou mur plus haut — le pan déborde ;
+ * - `run` : le toit continue dans la case voisine — bord à bord, et les tuiles
+ *   du quinconce enjambent le raccord (posées par la case côté −axe) ;
+ * - `cut` : raccord avec une demi-aile — bord à bord, tuiles coupées ;
+ * - `inset` : toit d'arche contre un pignon — il s'arrête au débord de celui-ci.
+ */
+export type RoofEnd = 'free' | 'run' | 'cut' | 'inset';
+
 /** Hash stable d'une tuile (jamais Math.random : même toit d'une construction à l'autre). */
 function tileHash(seed: number, row: number, i: number, side: number): number {
   let h = Math.imul(seed + 11, 374761393) ^ Math.imul(row + 3, 668265263) ^ Math.imul(i * 2 + side + 7, 2246822519);
@@ -92,6 +103,12 @@ export function roofCellParts(ctx: CellContext): Part[] {
     const neighbour = getCell(lookup, nx, cell.y, nz);
     return isGableRoofCell(lookup, neighbour) && getRidgeAxis(lookup, neighbour!) === across;
   });
+  const endOf = (side: 1 | -1): RoofEnd => {
+    const [nx, nz] = axis === 'x' ? [cell.x + side, cell.z] : [cell.x, cell.z + side];
+    const neighbour = getCell(lookup, nx, cell.y, nz);
+    if (!isGableRoofCell(lookup, neighbour)) return 'free';
+    return getRidgeAxis(lookup, neighbour!) === axis ? 'run' : 'cut';
+  };
   const gablePos = axis === 'z' ? !hasFront : !hasRight;
   const gableNeg = axis === 'z' ? !hasBack : !hasLeft;
   const seed = cell.x * 31 + cell.z * 17;
@@ -100,6 +117,8 @@ export function roofCellParts(ctx: CellContext): Part[] {
     seed,
     gablePos,
     gableNeg,
+    endPos: endOf(1),
+    endNeg: endOf(-1),
     // Pans selon ±X local : monde ±X si faîtage selon Z ; si faîtage selon X
     // (rotation de 90°), +X local = −Z monde (back), −X local = +Z (front).
     eavePos: axis === 'z' ? !hasRight : !hasBack,
@@ -126,6 +145,8 @@ export function roofCellParts(ctx: CellContext): Part[] {
         extent: side > 0 ? 'pos' : 'neg',
         gablePos: false,
         gableNeg: false,
+        endPos: 'cut',
+        endNeg: 'cut',
         // Coin en L : côté pignon, le pan s'arrête dans l'épaisseur du pignon
         // (sinon il passait devant son pied, liteaux et bandeau compris).
         panRunPos: towardGablePos ? GABLE_Z - 0.03 : RUN,
@@ -157,6 +178,8 @@ export function gableRoofParts(
     seed = 0,
     baseY = 0,
     extent = 'full',
+    endPos = 'free',
+    endNeg = 'free',
     panRunPos = RUN,
     panRunNeg = RUN,
   }: {
@@ -167,6 +190,9 @@ export function gableRoofParts(
      * qui s'arrête au faîtage du toit principal (voir roofCellParts).
      */
     extent?: 'full' | 'pos' | 'neg';
+    /** Ce qui suit le pan à chaque bout (voir `RoofEnd`) ; sans effet au milieu de la case. */
+    endPos?: RoofEnd;
+    endNeg?: RoofEnd;
     gablePos: boolean;
     gableNeg: boolean;
     /**
@@ -211,12 +237,14 @@ export function gableRoofParts(
   const needGableNeg = gableNeg;
 
   // Étendue le long du faîtage (Z local) : débord de (PANEL_LEN − 1) / 2 aux
-  // bords de la case, aucun au milieu (une demi-aile s'arrête au faîtage).
+  // bouts libres, aucun au milieu (une demi-aile s'arrête au faîtage) ni là où
+  // le toit continue.
   const OVERHANG = (PANEL_LEN - 1) / 2;
   const z0 = extent === 'pos' ? 0 : -0.5;
   const z1 = extent === 'neg' ? 0 : 0.5;
-  const zA = z0 - (z0 === -0.5 ? OVERHANG : 0);
-  const zB = z1 + (z1 === 0.5 ? OVERHANG : 0);
+  const overhangAt = (end: RoofEnd) => (end === 'free' ? OVERHANG : end === 'inset' ? -OVERHANG : 0);
+  const zA = z0 - (z0 === -0.5 ? overhangAt(endNeg) : 0);
+  const zB = z1 + (z1 === 0.5 ? overhangAt(endPos) : 0);
   const panelLen = +(zB - zA).toFixed(4);
   const zMid = (zA + zB) / 2;
 
@@ -227,8 +255,8 @@ export function gableRoofParts(
   // Chaque tuile est un bloc aux arêtes arrondies (stoneBlockGeo, 12 sommets),
   // relevé vers l'égout par-dessus le rang du dessous : des rangs en relief,
   // avec leurs ombres, là où un motif dessiné par le shader crénelait.
-  const tileCount = Math.max(1, Math.round(panelLen / TILE_W));
-  const tileW = panelLen / tileCount;
+  const tileCount = Math.round(1 / TILE_W);
+  const tileW = 1 / tileCount;
   const tileGeo = stoneBlockGeo(STONE_EDGE.left | STONE_EDGE.right | STONE_EDGE.bottom);
   const tileTones = [-0.1, -0.05, 0, 0.04, 0.08].map((tone) => varyColorBrightness(roofColor, tone));
   const agedTones = [mixColors(roofColor, TILE_MOSS, 0.55), varyColorBrightness(roofColor, TILE_SOOT)];
@@ -284,8 +312,13 @@ export function gableRoofParts(
       // Quinconce : un rang sur deux commence par une demi-tuile.
       const offset = row % 2 === 0 ? 0 : tileW / 2;
       for (let i = offset === 0 ? 0 : -1; i < tileCount; i += 1) {
-        const za = Math.max(0, i * tileW + offset);
-        const zb = Math.min(panelLen, (i + 1) * tileW + offset);
+        // Trame calée sur la case : elle se suit d'une case à l'autre. Les
+        // tuiles de bout s'élargissent jusqu'à la rive.
+        let za = -0.5 + i * tileW + offset;
+        let zb = za + tileW;
+        if (za < -0.5 - 1e-6 && endNeg === 'run') continue; // posée par la case voisine
+        if (za < z0 + 1e-6) za = zA;
+        if (zb > z1 - 1e-6 && !(zb > 0.5 + 1e-6 && endPos === 'run')) zb = zB;
         if (zb - za < 0.02) continue;
         const pick = tileHash(seed, row, i, side);
         // Vieillie : ~1 tuile sur 5 à l'égout, presque aucune au faîtage.
@@ -298,7 +331,7 @@ export function gableRoofParts(
             { roughness: 0.86 },
             mul(
               panelM,
-              xform([-side * along, lift, (za + zb) / 2 - panelLen / 2]),
+              xform([-side * along, lift, (za + zb) / 2 - zMid]),
               tileBasis,
               xform([0, 0, 0], [0, 0, 0], [zb - za - TILE_GAP, length, TILE_T]),
             ),

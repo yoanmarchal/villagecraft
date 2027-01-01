@@ -34,7 +34,7 @@ import { shades } from '../../colorPalettes';
 import { archBodyGeo, archCircle, archVoussoirGeo, archVoussoirMidX, cornerFilletGeo } from '../geometryCache';
 import { masonryFacesOf, masonryParts } from './masonryParts';
 import { mul, part, xform, type MaterialSpec, type Part } from '../parts';
-import { gableRoofParts } from './roofCellParts';
+import { gableRoofParts, type RoofEnd } from './roofCellParts';
 import { crenellatedWalkwayParts, PARAPET_H, WALKWAY_H, walkwayDeckParts } from './walkwayParts';
 import type { RenderSettings } from '../renderSettings';
 import type { GridCell } from '../../types';
@@ -186,13 +186,23 @@ export function archCellParts(ctx: CellContext): Part[] {
     // les deux têtes de l'arche.
     const endFree = (k: number) => !hasOccupiedCell(lookup, x + dx * k, y + 1, z + dz * k);
     const headFree = (s: number) => !hasOccupiedCell(lookup, x + dz * s, y + 1, z + dx * s);
-    const archRoof = (axis: 'x' | 'z') =>
-      gableRoofParts(
-        settings,
-        axis === spanAxis
-          ? { axis, gablePos: after === 0 && endFree(1), gableNeg: before === 0 && endFree(-1), baseY: 1 }
-          : { axis, gablePos: headFree(1), gableNeg: headFree(-1), baseY: 1 },
-      );
+    const archRoof = (axis: 'x' | 'z') => {
+      // Un toit de même faîtage, à ce niveau, a son pignon tourné vers l'arche.
+      const endAt = (side: 1 | -1): RoofEnd => {
+        if (axis === spanAxis && (side > 0 ? after : before) > 0) return 'run';
+        const [nx, nz] = axis === 'x' ? [x + side, z] : [x, z + side];
+        const above = getCell(lookup, nx, y + 1, nz);
+        return isGableRoofCell(lookup, above) && getRidgeAxis(lookup, above!) === axis ? 'inset' : 'free';
+      };
+      return gableRoofParts(settings, {
+        axis,
+        gablePos: axis === spanAxis ? after === 0 && endFree(1) : headFree(1),
+        gableNeg: axis === spanAxis ? before === 0 && endFree(-1) : headFree(-1),
+        endPos: endAt(1),
+        endNeg: endAt(-1),
+        baseY: 1,
+      });
+    };
 
     if (continuingAxes.length > 0) {
       // Le toit de l'appui continue par-dessus l'arche (et bute contre une
