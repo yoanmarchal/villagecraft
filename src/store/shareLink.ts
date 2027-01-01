@@ -5,7 +5,8 @@
  * fort d'abord), nombre de cases modelées, (x, z, crans + 128) par case,
  * x0, y0, z0, x1, y1, z1, …] — un octet par valeur, blocs dans leur ordre de
  * pose. Au-delà de 255 cases modelées (v3), leur
- * nombre tient sur deux octets ; la v4 est une v3 traversée par une rivière. Les liens v1 (sans terrain : [version, gridSize, blocs…]) restent lus. Une grille 5×10×5 pleine
+ * nombre tient sur deux octets ; la v4 est une v3 traversée par une rivière, la v5
+ * une ville ronde ([5, anneaux, rivière, graine…]). Les liens v1 (sans terrain : [version, gridSize, blocs…]) restent lus. Une grille 5×10×5 pleine
  * tient en ~1 000 caractères, une 12×10×12 pleine en ~5 800 (un village
  * réel, loin d'être plein, en fait bien moins).
  */
@@ -58,13 +59,15 @@ export function consumeSharedVillageLink(): void {
   }
   const shared = { ...decoded, blocks: dropFloatingBlocks(decoded.blocks) };
 
-  const existing = loadVillage();
+  const existing = loadVillage(Boolean(shared.rings));
   const isSame = existing !== null && encodeVillage(existing) === encodeVillage(shared);
   if (existing && existing.blocks.length > 0 && !isSame) {
     const replace = window.confirm('This link contains a shared village. Replace your current village?');
     if (!replace) return;
   }
 
-  useControlStore.getState().setGridSize(shared.gridSize);
+  useControlStore.setState(
+    shared.rings ? { townShape: 'round', townRings: shared.rings } : { townShape: 'square', gridSize: shared.gridSize },
+  );
   saveVillage(shared);
 }

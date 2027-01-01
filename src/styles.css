@@ -126,7 +126,7 @@ input {
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
-  z-index: 10;
+  z-index: 12;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -292,7 +292,28 @@ input {
   font-size: 14px;
 }
 
-.grid-size input {
+.town-shape {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.town-shape label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.town-shape input {
+  margin: 0;
+  accent-color: var(--ui-accent-strong);
+}
+
+.grid-size input[type='range'] {
   width: 100%;
   margin: 0;
   accent-color: var(--ui-accent-strong);

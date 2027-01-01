@@ -11,6 +11,8 @@ import { GRID_SIZE_MAX, GRID_SIZE_MIN } from '../config/gridConfig';
 import { useControlStore, type ControlState } from '../store/controlStore';
 import { useGridControllerStore } from '../store/gridControllerStore';
 import { copyShareLink } from '../store/shareLink';
+import { villageOf } from '../store/villageStorage';
+import { TOWN_RINGS_MAX } from '../town';
 import { useUiStore } from '../store/uiStore';
 import {
   BuildIcon,
@@ -26,6 +28,7 @@ import {
   RaiseIcon,
   RedoIcon,
   RiverIcon,
+  RoundTownIcon,
   ShareIcon,
   UndoIcon,
   WalkIcon,
@@ -106,10 +109,14 @@ function usePopover() {
   return { open, setOpen, rootRef, buttonRef };
 }
 
-function GridSizePicker() {
+/** Forme de la ville (carrée ou ronde), et sa taille. */
+function TownPicker() {
   const { open, setOpen, rootRef, buttonRef } = usePopover();
   const gridSize = useControlStore((state) => state.gridSize);
-  const size = `${gridSize} × ${gridSize}`;
+  const townRings = useControlStore((state) => state.townRings);
+  const round = useControlStore((state) => state.townShape === 'round');
+  const size = round ? `${townRings} ring${townRings > 1 ? 's' : ''}` : `${gridSize} × ${gridSize}`;
+  const name = `Town: ${round ? 'round' : 'square'}, ${size}`;
 
   return (
     <div className="popover-anchor" ref={rootRef}>
@@ -117,24 +124,40 @@ function GridSizePicker() {
         ref={buttonRef}
         type="button"
         className="tool-button"
-        title={`Grid size: ${size}`}
-        aria-label={`Grid size: ${size}`}
+        title={name}
+        aria-label={name}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <GridSizeIcon />
+        {round ? <RoundTownIcon /> : <GridSizeIcon />}
         <span className="tool-button__text">{size}</span>
       </button>
       {open && (
         <div className="popover grid-size">
-          <label htmlFor="grid-size">Grid size: {size}</label>
+          <fieldset className="town-shape">
+            <legend className="visually-hidden">Town shape</legend>
+            {(['square', 'round'] as const).map((shape) => (
+              <label key={shape}>
+                <input
+                  type="radio"
+                  name="town-shape"
+                  checked={round === (shape === 'round')}
+                  onChange={() => useControlStore.setState({ townShape: shape })}
+                />
+                {shape === 'round' ? 'Round' : 'Square'}
+              </label>
+            ))}
+          </fieldset>
+          <label htmlFor="grid-size">Size: {size}</label>
           <input
             id="grid-size"
             type="range"
-            min={GRID_SIZE_MIN}
-            max={GRID_SIZE_MAX}
-            value={gridSize}
-            onChange={(event) => useControlStore.getState().setGridSize(event.target.valueAsNumber)}
+            min={round ? 1 : GRID_SIZE_MIN}
+            max={round ? TOWN_RINGS_MAX : GRID_SIZE_MAX}
+            value={round ? townRings : gridSize}
+            onChange={({ target }) =>
+              useControlStore.setState(round ? { townRings: target.valueAsNumber } : { gridSize: target.valueAsNumber })
+            }
           />
         </div>
       )}
@@ -246,7 +269,7 @@ export function Toolbar() {
   const share = async () => {
     const { grid } = controller();
     if (!grid) return;
-    const result = await copyShareLink({ gridSize: grid.width, blocks: grid.exportBlocks(), terrain: grid.terrain });
+    const result = await copyShareLink(villageOf(grid));
     if (result === 'copied') showToast('Share link copied');
   };
 
@@ -334,7 +357,7 @@ export function Toolbar() {
         </div>
 
         <div className="tool-group">
-          <GridSizePicker />
+          <TownPicker />
           <AmbiencePicker />
           <ToolButton
             text="Painted"

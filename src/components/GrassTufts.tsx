@@ -6,6 +6,7 @@
  * fines pour la carte d'ombre, elles ne feraient qu'y coûter.
  */
 
+import { roundTown } from '../town';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -21,6 +22,7 @@ import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 interface GrassTuftsProps {
   gridWidth: number;
   gridDepth: number;
+  rings: number;
   flatRadius: number;
   relief: Relief;
   grassColor: string;
@@ -90,6 +92,7 @@ const _up = new THREE.Vector3(0, 1, 0);
 export function GrassTufts({
   gridWidth,
   gridDepth,
+  rings,
   flatRadius,
   relief,
   grassColor,
@@ -101,8 +104,8 @@ export function GrassTufts({
   const ref = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((state) => state.invalidate);
   const tufts = useMemo(
-    () => scatterTufts(gridWidth, gridDepth, flatRadius, relief),
-    [gridWidth, gridDepth, flatRadius, relief],
+    () => scatterTufts(gridWidth, gridDepth, flatRadius, relief, roundTown(rings)),
+    [gridWidth, gridDepth, rings, flatRadius, relief],
   );
 
   const [{ geometry, material }] = useState(() => {

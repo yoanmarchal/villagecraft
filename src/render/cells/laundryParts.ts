@@ -9,7 +9,7 @@ import { meters } from '../../config/scale';
 import { boxGeo } from '../geometryCache';
 import { part, xform, type Part } from '../parts';
 import type { HeightFn } from './drape';
-import type { PavedExtent } from './pavingParts';
+import { townColumns, type PavedExtent } from './pavingParts';
 
 /** Part des passages étroits qui reçoivent une corde. */
 const LINE_DENSITY = 0.5;
@@ -80,32 +80,33 @@ export function laundryParts(
     // Ni au pied du mur, ni sous l'égout du toit.
     return up > 0.3 && up % 1 < 0.95 && !!cell?.isOccupied && isHollowType(cell.type);
   };
+  // Ville ronde : pas de corde d'un anneau à l'autre, leurs cases ne sont pas en face.
   const open = (x: number, z: number) =>
-    !ground.wet?.has(`${x},${z}`) && ![0, 1].some((y) => getCell(lookup, x, y, z)?.isOccupied);
+    !(ground.town && ground.town.ringAt(z) < 0) &&
+    !ground.wet?.has(`${x},${z}`) &&
+    ![0, 1].some((y) => getCell(lookup, x, y, z)?.isOccupied);
 
   const result: Array<{ x: number; z: number; parts: Part[] }> = [];
   for (const [dx, dz] of [
     [1, 0],
     [0, 1],
   ]) {
-    for (let x = 0; x < ground.width; x += 1) {
-      for (let z = 0; z < ground.depth; z += 1) {
-        if (!getCell(lookup, x, 0, z)?.isOccupied || hash3(x, z, 61 + dx) >= LINE_DENSITY) continue;
-        let span = 0;
-        while (span <= MAX_SPAN && open(x + dx * (span + 1), z + dz * (span + 1))) span += 1;
-        if (span === 0 || span > MAX_SPAN) continue;
-        const middle = (span + 1) / 2;
-        const lift = groundOf?.(x, z)(dx * middle, dz * middle) ?? 0;
-        const height = LINE_HEIGHTS.find(
-          (h) => holds(x, z, lift + h) && holds(x + dx * (span + 1), z + dz * (span + 1), lift + h),
-        );
-        if (height === undefined) continue;
-        // Un peu plus longue que le vide : ses bouts se perdent dans la pierre.
-        const parts = clothesLine(span + 0.06, height, x * 31 + z);
-        const place = xform([dx * middle, lift, dz * middle], [0, dz ? Math.PI / 2 : 0, 0]);
-        for (const p of parts) p.matrix.premultiply(place);
-        result.push({ x, z, parts });
-      }
+    for (const [x, z] of townColumns(ground)) {
+      if (!getCell(lookup, x, 0, z)?.isOccupied || hash3(x, z, 61 + dx) >= LINE_DENSITY) continue;
+      let span = 0;
+      while (span <= MAX_SPAN && open(x + dx * (span + 1), z + dz * (span + 1))) span += 1;
+      if (span === 0 || span > MAX_SPAN) continue;
+      const middle = (span + 1) / 2;
+      const lift = groundOf?.(x, z)(dx * middle, dz * middle) ?? 0;
+      const height = LINE_HEIGHTS.find(
+        (h) => holds(x, z, lift + h) && holds(x + dx * (span + 1), z + dz * (span + 1), lift + h),
+      );
+      if (height === undefined) continue;
+      // Un peu plus longue que le vide : ses bouts se perdent dans la pierre.
+      const parts = clothesLine(span + 0.06, height, x * 31 + z);
+      const place = xform([dx * middle, lift, dz * middle], [0, dz ? Math.PI / 2 : 0, 0]);
+      for (const p of parts) p.matrix.premultiply(place);
+      result.push({ x, z, parts });
     }
   }
   return result;

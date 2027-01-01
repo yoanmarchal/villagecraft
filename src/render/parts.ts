@@ -138,6 +138,8 @@ export interface PositionedPart extends Part {
   /** Décalage (en cases) vers la cellule du chandelier qui éclaire la pièce (voir roomLamps.ts). */
   lampDx: number;
   lampDz: number;
+  /** Ville ronde (town.ts) : secteurs du tour où courber ce part, posé dans la bande droite ; 0 : tel quel. */
+  sectors: number;
 }
 
 export type Vec3 = [number, number, number];

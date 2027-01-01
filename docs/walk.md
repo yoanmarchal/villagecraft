@@ -32,3 +32,7 @@ Walking through the village at eye level, into the houses and up their stairs: t
 ## River
 
 `WalkWorld.waterAt` gives the water level; the walker stops where the water is deeper than `WADE_DEPTH`, but can always step back to shallower ground. Bridges, the jetty and the boat bring their own colliders. `bridgeParts.test.ts` walks across real generated bridges and checks that the water stops the walker beside them.
+
+## Round town
+
+Collision boxes stay axis-aligned: each ring's boxes live in its straight band, shifted by 1000 units per ring along x ([roundWorld.ts](../src/walk/roundWorld.ts)). `WalkWorld.chartAt` gives the band at a world point; `stepWalker` moves the walker there and converts back at every step, and `isFree` does the same. The centre of the place, the outside of the town and the surroundings of a bridge or jetty are walked in world coordinates. `roundWorld.test.ts` enters a house and climbs its stairs in every ring, including across the seam.

@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { RoundedBox } from '@react-three/drei';
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide } from 'three';
+import type { RoundTown } from '../town';
 import type { ToolMode } from '../store/uiStore';
 import { TERRAIN_FINE_STEP } from '../render/terrainMesh';
 
@@ -14,6 +15,8 @@ interface PlacementPreviewProps {
   baseAt: (x: number, z: number) => number;
   /** Hauteur du terrain en (x, z) monde. */
   heightAt: (worldX: number, worldZ: number) => number;
+  /** Ville ronde : la case visée est courbe. */
+  town: RoundTown | null;
 }
 
 /** Garde au-dessus de l'herbe (évite le z-fighting avec le terrain). */
@@ -24,22 +27,24 @@ const PATCH_LIFT = 0.012;
  * la maille fine du terrain (elle en suit donc exactement la surface).
  */
 function SculptPatch({
-  centre,
+  cell,
+  pointAt,
   heightAt,
   color,
 }: {
-  centre: [number, number];
+  cell: { x: number; z: number };
+  /** Point du monde au décalage (lx, lz) du centre d'une case. */
+  pointAt: (x: number, z: number, lx: number, lz: number) => [number, number];
   heightAt: PlacementPreviewProps['heightAt'];
   color: string;
 }) {
-  const [cx, cz] = centre;
+  const { x: cellX, z: cellZ } = cell;
   const geometry = useMemo(() => {
     const n = Math.round(1 / TERRAIN_FINE_STEP);
     const positions: number[] = [];
     for (let j = 0; j <= n; j += 1) {
       for (let i = 0; i <= n; i += 1) {
-        const x = cx - 0.5 + i / n;
-        const z = cz - 0.5 + j / n;
+        const [x, z] = pointAt(cellX, cellZ, i / n - 0.5, j / n - 0.5);
         positions.push(x, heightAt(x, z) + PATCH_LIFT, z);
       }
     }
@@ -55,7 +60,7 @@ function SculptPatch({
     patch.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     patch.setIndex(indices);
     return patch;
-  }, [cx, cz, heightAt]);
+  }, [cellX, cellZ, pointAt, heightAt]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
@@ -63,6 +68,22 @@ function SculptPatch({
       <meshBasicMaterial color={color} transparent opacity={0.45} depthWrite={false} />
     </mesh>
   );
+}
+
+/** Bloc fantôme d'une ville ronde : un cube de côté `size`, courbé comme sa case. */
+function BentBlock({ town, x, y, z, size }: { town: RoundTown; x: number; y: number; z: number; size: number }) {
+  const geometry = useMemo(() => {
+    const box = new BoxGeometry(size, size, size, 6, 1, 1);
+    const position = box.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) {
+      const [wx, wz] = town.point(x, z, position.getX(i), position.getZ(i));
+      position.setXYZ(i, wx, y + position.getY(i), wz);
+    }
+    box.computeVertexNormals();
+    return box;
+  }, [town, x, y, z, size]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <primitive object={geometry} attach="geometry" />;
 }
 
 /**
@@ -78,15 +99,30 @@ export function PlacementPreview({
   getRemovalY,
   baseAt,
   heightAt,
+  town,
 }: PlacementPreviewProps) {
+  const pointAt = useCallback(
+    (x: number, z: number, lx: number, lz: number): [number, number] => {
+      if (town) return town.point(x, z, lx, lz);
+      const [wx, , wz] = toWorldPosition(x, 0, z);
+      return [wx + lx, wz + lz];
+    },
+    [town, toWorldPosition],
+  );
   if (!previewCell) {
     return null;
   }
   const { x, z } = previewCell;
 
   if (mode === 'raise' || mode === 'lower') {
-    const [wx, , wz] = toWorldPosition(x, 0, z);
-    return <SculptPatch centre={[wx, wz]} heightAt={heightAt} color={mode === 'raise' ? '#ffe9a8' : '#7fb4e6'} />;
+    return (
+      <SculptPatch
+        cell={previewCell}
+        pointAt={pointAt}
+        heightAt={heightAt}
+        color={mode === 'raise' ? '#ffe9a8' : '#7fb4e6'}
+      />
+    );
   }
 
   const isDemolish = mode === 'demolish';
@@ -97,6 +133,19 @@ export function PlacementPreview({
 
   const [wx, wy, wz] = toWorldPosition(x, y, z);
   const position: [number, number, number] = [wx, wy + baseAt(x, z), wz];
+
+  if (town) {
+    return (
+      <mesh>
+        <BentBlock town={town} x={x} y={position[1]} z={z} size={isDemolish ? 1.06 : 0.9} />
+        {isDemolish ? (
+          <meshBasicMaterial color="#d9412b" transparent opacity={0.3} depthWrite={false} side={DoubleSide} />
+        ) : (
+          <meshStandardMaterial color="#ffd4a3" transparent opacity={0.35} depthWrite={false} />
+        )}
+      </mesh>
+    );
+  }
 
   return isDemolish ? (
     // Légèrement plus grand que la cellule pour envelopper le bloc existant.

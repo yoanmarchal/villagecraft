@@ -17,6 +17,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { GRID_SIZE_MAX, GRID_SIZE_MIN } from '../../src/config/gridConfig';
 import { AMBIENCE_PRESETS } from '../../src/config/ambiencePresets';
+import { TOWN_RINGS_MAX } from '../../src/town';
 import { renderVillage } from './browser';
 import { VillageSession } from './session';
 
@@ -55,13 +56,23 @@ server.registerTool(
       'Start a new village: empty, or generated from a seed (same seed, same village). Grid coordinates: x and z from 0 to size − 1, y up from the ground. The top block of a column becomes its roof; lone columns become towers; arches appear over 1–2 cell lanes between facing buildings at least 3 blocks high.',
     inputSchema: {
       size: z.number().int().min(GRID_SIZE_MIN).max(GRID_SIZE_MAX).default(8).describe('Grid side, in cells'),
+      rings: z
+        .number()
+        .int()
+        .min(0)
+        .max(TOWN_RINGS_MAX)
+        .default(0)
+        .describe(
+          'Round town of 1–3 rings of curved houses round a place (size is then ignored): x is the sector and wraps round, z the row from the centre; rows 2 and 5 are circular streets',
+        ),
       seed: z.number().int().min(0).optional().describe('Generate a village from this seed; omit for an empty grid'),
       river: z.boolean().default(false).describe('Run a river through the village; stone bridges appear by themselves'),
     },
   },
-  guard(({ size, seed, river }) => {
-    session.reset(size, seed ?? null, river);
-    return state(seed === undefined ? `Empty ${size}×${size} village.` : `Village generated from seed ${seed}.`);
+  guard(({ size, rings, seed, river }) => {
+    session.reset(size, seed ?? null, river, rings);
+    const empty = rings ? `Empty round town, ${rings} ring(s).` : `Empty ${size}×${size} village.`;
+    return state(seed === undefined ? empty : `Village generated from seed ${seed}.`);
   }),
 );
 

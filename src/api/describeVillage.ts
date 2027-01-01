@@ -4,6 +4,7 @@
  * navigateur ni store.
  */
 
+import { sectorsAt } from '../town';
 import type { VillageGrid } from '../villageGrid';
 import { getCell, isTowerColumn, makeCellLookup } from '../utils/cellUtils';
 
@@ -20,7 +21,10 @@ export interface BuildingSummary {
 }
 
 export interface VillageDescription {
+  /** Côté de la grille ; ville ronde : son diamètre. */
   gridSize: number;
+  /** Ville ronde : nombre d'anneaux (x : secteur, le tour se referme ; z : rang depuis la place) ; 0 : carrée. */
+  rings: number;
   /** Blocs posés (hors toits et arches automatiques). */
   blocks: number;
   /** Hauteur de chaque colonne en blocs posés, `heights[z][x]` (0 = libre). */
@@ -35,10 +39,13 @@ export interface VillageDescription {
 }
 
 export function describeVillage(grid: VillageGrid): VillageDescription {
-  const size = grid.width;
+  const { town } = grid;
+  const size = grid.extent;
   const cells = grid.getOccupiedCells();
-  const lookup = makeCellLookup(cells);
-  const heights = Array.from({ length: size }, () => Array<number>(size).fill(0));
+  const lookup = town ? town.unroll(cells).lookup : makeCellLookup(cells);
+  const heights = Array.from({ length: town?.rows ?? size }, (_, z) =>
+    Array<number>(town ? sectorsAt(z) : size).fill(0),
+  );
   const archAbove = new Set<string>();
   let blocks = 0;
   let arches = 0;
@@ -56,8 +63,8 @@ export function describeVillage(grid: VillageGrid): VillageDescription {
   // Bâtiments : colonnes bâties 4-connexes (même découpage que le cache de rendu).
   const seen = new Set<string>();
   const buildings: BuildingSummary[] = [];
-  for (let z = 0; z < size; z += 1) {
-    for (let x = 0; x < size; x += 1) {
+  for (let z = 0; z < heights.length; z += 1) {
+    for (let x = 0; x < heights[z].length; x += 1) {
       if (!heights[z][x] || seen.has(`${x},${z}`)) continue;
       const summary: BuildingSummary = { columns: 0, minX: x, maxX: x, minZ: z, maxZ: z, maxStoreys: 0, towers: 0 };
       const queue: Array<[number, number]> = [[x, z]];
@@ -79,10 +86,9 @@ export function describeVillage(grid: VillageGrid): VillageDescription {
           [0, 1],
           [0, -1],
         ]) {
-          const nx = cx + dx;
           const nz = cz + dz;
-          if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
-          if (!heights[nz][nx] || seen.has(`${nx},${nz}`)) continue;
+          const nx = town ? town.wrap(cx + dx, nz) : cx + dx;
+          if (!heights[nz]?.[nx] || seen.has(`${nx},${nz}`)) continue;
           seen.add(`${nx},${nz}`);
           queue.push([nx, nz]);
         }
@@ -96,19 +102,33 @@ export function describeVillage(grid: VillageGrid): VillageDescription {
     .map((row, z) =>
       row
         .map((h, x) =>
-          h > 0 ? (h > 9 ? '+' : String(h)) : archAbove.has(`${x},${z}`) ? '^' : river.has(`${x},${z}`) ? '~' : '.',
+          town && !town.isLot(x, z)
+            ? ' '
+            : h > 0
+              ? h > 9
+                ? '+'
+                : String(h)
+              : archAbove.has(`${x},${z}`)
+                ? '^'
+                : river.has(`${x},${z}`)
+                  ? '~'
+                  : '.',
         )
         .join(' '),
     )
     .map((line, z) => `${String(z).padStart(2)} ${line}`);
-  const header = `   ${Array.from({ length: size }, (_, x) => String(x % 10)).join(' ')}   (x →, z ↓)`;
+  const header = `   ${Array.from({ length: grid.width }, (_, x) => String(x % 10)).join(' ')}   (x →, z ↓)`;
   const towers = buildings.reduce((sum, b) => sum + b.towers, 0);
   const summary =
-    `${size}×${size} grid, ${blocks} blocks, ${buildings.length} building(s), ${towers} tower column(s), ` +
+    `${town ? `Round town, ${town.rings} ring(s)` : `${size}×${size} grid`}, ${blocks} blocks, ${buildings.length} building(s), ${towers} tower column(s), ` +
     `${arches} arch cell(s). Digits = column height in blocks (the top block is the roof), ^ = arch over a lane.` +
+    (town
+      ? ' One line per row, from the central place outwards; x is the sector and wraps round; blank rows are circular streets (not buildable).'
+      : '') +
     (river.size > 0 ? ' ~ = river and its banks: no street there, keep houses off it.' : '');
   return {
     gridSize: size,
+    rings: grid.rings,
     blocks,
     heights,
     buildings,

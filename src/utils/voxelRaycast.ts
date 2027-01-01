@@ -15,6 +15,8 @@
  * plan, d'où le parcours colonne par colonne).
  */
 
+import type { RoundTown } from '../town';
+
 export type Vec3 = [number, number, number];
 
 export interface VoxelHit {
@@ -143,4 +145,61 @@ export function targetColumn(
     if (x >= 0 && x < width && z >= 0 && z < depth) return { x, z };
   }
   return { x: hit.x, z: hit.z };
+}
+
+/** Pas du lancer de rayon dans une ville ronde (unités) : plus fin que tout ce qu'on peut viser. */
+const ROUND_STEP = 0.05;
+
+/**
+ * Le même lancer dans une ville ronde (town.ts), rayon en monde. Ses cases sont
+ * courbes : on avance à petits pas, puis on affine par dichotomie. Rend la
+ * case touchée, et celle d'où vient le rayon (dans l'air, devant la face
+ * touchée) : c'est là qu'on bâtit contre un mur.
+ */
+export function raycastTown(
+  town: RoundTown,
+  origin: Vec3,
+  direction: Vec3,
+  height: number,
+  isSolid: (x: number, y: number, z: number) => boolean,
+  baseOf?: (x: number, z: number) => number,
+): { x: number; y: number; z: number; from: { x: number; z: number } | null; t: number } | null {
+  const [ox, oy, oz] = origin;
+  const [dx, dy, dz] = direction;
+  const cellAt = (t: number) => {
+    const { x, z } = town.cellAt(ox + dx * t, oz + dz * t);
+    if (!town.isLot(x, z)) return null;
+    const up = oy + dy * t - (baseOf?.(x, z) ?? 0);
+    // Sous le plancher du rez-de-chaussée, le soubassement fait partie de la maison.
+    const y = up < 0 && baseOf ? 0 : Math.floor(up);
+    return y >= 0 && y < height && isSolid(x, y, z) ? { x, y, z } : null;
+  };
+
+  // Entrée et sortie du cylindre de la ville, en plan.
+  const a = dx * dx + dz * dz;
+  const b = ox * dx + oz * dz;
+  const c = ox * ox + oz * oz - town.radius ** 2;
+  if (a < 1e-9) {
+    if (c > 0) return null;
+  } else if (b * b - a * c <= 0) return null;
+  const root = a < 1e-9 ? 0 : Math.sqrt(b * b - a * c);
+  const start = a < 1e-9 ? 0 : Math.max(0, (-b - root) / a);
+  const end = a < 1e-9 ? (oy + height) / Math.max(1e-9, Math.abs(dy)) : (-b + root) / a;
+  const step = ROUND_STEP / Math.hypot(dx, dy, dz);
+  for (let t = start; t <= end; t += step) {
+    let hit = cellAt(t);
+    if (!hit) continue;
+    let low = t - step;
+    let high = t;
+    for (let i = 0; i < 8; i += 1) {
+      const middle = (low + high) / 2;
+      const found = cellAt(middle);
+      if (found) [high, hit] = [middle, found];
+      else low = middle;
+    }
+    const before = town.cellAt(ox + dx * low, oz + dz * low);
+    const sameColumn = before.x === hit.x && before.z === hit.z;
+    return { ...hit, from: sameColumn || !town.isLot(before.x, before.z) ? null : before, t: high };
+  }
+  return null;
 }

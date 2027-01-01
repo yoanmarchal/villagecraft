@@ -18,6 +18,7 @@
 import type { GridCell } from '../types';
 import { isFlatRelief, reliefBound, reliefHeight, type Relief } from './relief';
 import { waterLevelAt } from './river';
+import type { RoundTown } from '../town';
 
 type ToWorld = (x: number, y: number, z: number) => [number, number, number];
 
@@ -38,9 +39,14 @@ const DRY_FLOOR = 0.12;
 /** Échantillons par côté de case pour chercher le point haut du terrain sous un bloc. */
 const SAMPLES = 5;
 
-const columnKey = (x: number, z: number) => `${x},${z}`;
-
-export function createGround(cells: GridCell[], toWorldPosition: ToWorld, relief: Relief): Ground {
+export function createGround(
+  cells: GridCell[],
+  toWorldPosition: ToWorld,
+  relief: Relief,
+  /** Ville ronde : ses cases sont courbes, et le tour se referme. */
+  town: RoundTown | null = null,
+): Ground {
+  const columnKey = (x: number, z: number) => `${town ? town.wrap(x, z) : x},${z}`;
   if (isFlatRelief(relief)) {
     return { relief, heightAt: () => 0, baseAt: () => 0 };
   }
@@ -52,7 +58,8 @@ export function createGround(cells: GridCell[], toWorldPosition: ToWorld, relief
     let top = -Infinity;
     for (let i = 0; i < SAMPLES; i += 1) {
       for (let j = 0; j < SAMPLES; j += 1) {
-        top = Math.max(top, heightAt(wx - 0.5 + i / (SAMPLES - 1), wz - 0.5 + j / (SAMPLES - 1)));
+        const [lx, lz] = [i / (SAMPLES - 1) - 0.5, j / (SAMPLES - 1) - 0.5];
+        top = Math.max(top, town ? heightAt(...town.point(x, z, lx, lz)) : heightAt(wx + lx, wz + lz));
       }
     }
     top = Math.max(top, waterLevelAt(relief.river, wx, wz) + DRY_FLOOR);

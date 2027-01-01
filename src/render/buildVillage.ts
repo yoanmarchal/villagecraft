@@ -44,15 +44,15 @@ import { ROOF_DROP_HEIGHT } from './growMaterial';
 import type { CellContext } from './cells/context';
 import { houseSettings } from './cells/houseTints';
 import { riverCells } from './river';
-import { bridgeCell, bridgeParts, bridgeSites } from './cells/bridgeParts';
-import { mooringParts, mooringSite } from './cells/mooringParts';
+import { bridgeCell, bridgeParts, bridgeSites, bridgeBetween, townBridges } from './cells/bridgeParts';
+import { mooringParts, mooringSite, mooringAt, townMooring } from './cells/mooringParts';
 import { standardCellParts } from './cells/standardCellParts';
 import { wallWindowCellParts } from './cells/wallWindowCellParts';
 import { FLUE_MOUTH, roofCellParts } from './cells/roofCellParts';
 import { archCellParts } from './cells/archCellParts';
 import { pavingParts } from './cells/pavingParts';
 import { laundryParts } from './cells/laundryParts';
-import { propsParts } from './cells/propsParts';
+import { placeWell, propsParts } from './cells/propsParts';
 import { FLUE_OFFSET, planFireplaces } from './cells/furnitureParts';
 import { planDoors } from './cells/openings';
 import { planStairs } from './cells/stairPlan';
@@ -60,6 +60,9 @@ import { plinthParts } from './cells/plinthParts';
 import { createGround, type Ground } from './ground';
 import { isFlatRelief, reliefFor, type Relief } from './relief';
 import type { RenderSettings } from './renderSettings';
+import { bend, roundTown, sectorsAt } from '../town';
+import { bendFlat, cutForBend } from './bendGeometry';
+import { bandBoxes } from '../walk/roundWorld';
 import { cellColliders } from '../walk/cellColliders';
 
 export interface MergedGroup {
@@ -81,6 +84,8 @@ export interface GroundExtent {
    * d'origine ; absent, 0 ou relief plat : terrain plat.
    */
   relief?: number | Relief;
+  /** Ville ronde de ce nombre d'anneaux (town.ts) ; absent ou 0 : ville carrée. */
+  rings?: number;
 }
 
 type ToWorld = (x: number, y: number, z: number) => [number, number, number];
@@ -260,6 +265,7 @@ function partDigest(p: CollectedPart): [number, number] {
   num(p.interiorMode);
   num(p.lampDx);
   num(p.lampDz);
+  num(p.sectors);
   mix(p.rigidNormals ? 1 : 0);
   if (p.door) for (const v of [...p.door.hinge, ...p.door.center, p.door.sign]) num(v);
   p.digest = [h1, h2];
@@ -389,7 +395,7 @@ function environmentKey(toWorldPosition: ToWorld, settings: RenderSettings, grou
   return [
     JSON.stringify(settings),
     relief,
-    ground ? `${ground.width}x${ground.depth}` : 'none',
+    ground ? `${ground.width}x${ground.depth}r${ground.rings ?? 0}` : 'none',
     toWorldPosition(0, 0, 0).join(','),
     toWorldPosition(1, 1, 1).join(','),
   ].join('|');
@@ -400,14 +406,17 @@ function environmentKey(toWorldPosition: ToWorld, settings: RenderSettings, grou
  * parts placés dans le monde.
  */
 function collectVillageParts(
-  cells: GridCell[],
-  toWorldPosition: ToWorld,
+  gridCells: GridCell[],
+  gridToWorld: ToWorld,
   settings: RenderSettings,
   ground?: GroundExtent,
   cache?: BuildingCache,
   explore = false,
 ): Collected {
-  const lookup = makeCellLookup(cells);
+  // Ville ronde : tout se construit dans la bande droite (town.ts), courbée à la fusion.
+  const town = roundTown(ground?.rings);
+  const { cells, lookup } = town ? town.unroll(gridCells) : { cells: gridCells, lookup: makeCellLookup(gridCells) };
+  const toWorldPosition: ToWorld = town ? (x, y, z) => [x + 0.5, y + 0.5, z + 0.5] : gridToWorld;
   const collected: CollectedPart[] = [];
   const colliders: number[] = [];
   const chimneys: number[] = [];
@@ -416,27 +425,33 @@ function collectVillageParts(
   // Terrain en pente : niveau de chaque bâtiment et hauteur du sol (ground.ts).
   const relief =
     typeof ground?.relief === 'number'
-      ? reliefFor(Math.max(ground.width, ground.depth), ground.relief)
+      ? reliefFor(town?.extent ?? Math.max(ground.width, ground.depth), ground.relief)
       : ground?.relief;
   const river = relief?.river ?? null;
-  const shores = ground && { ...ground, wet: riverCells(river, ground.width, ground.depth) };
-  const bridges = river && shores ? bridgeSites(lookup, shores, river) : [];
-  const mooring = river && shores ? mooringSite(lookup, shores, river, bridges) : null;
+  const shores = ground && { ...ground, town, wet: riverCells(river, ground.width, ground.depth, town) };
+  const bridges = river && shores && !town ? bridgeSites(lookup, shores, river) : [];
+  const mooring = river && shores && !town ? mooringSite(lookup, shores, river, bridges) : null;
+  // Ville ronde : ponts et ponton restent droits, placés dans le monde.
+  const spans = river && shores && town ? townBridges(lookup, town, shores.wet, river) : [];
+  const quay = river && shores && town ? townMooring(lookup, town, shores.wet, river, spans) : null;
   const extent = shores && {
     ...shores,
     landings: new Set([
       ...bridges.flatMap(({ line, from, to }) => [from, to].map((end) => bridgeCell(river!, line, end).join(','))),
+      ...spans.flatMap(({ heads }) => heads),
+      ...(quay ? [quay.foot] : []),
       ...(mooring ? [bridgeCell(river!, mooring.line, mooring.bank).join(',')] : []),
     ]),
   };
-  const terrain = relief && !isFlatRelief(relief) ? createGround(cells, toWorldPosition, relief) : null;
+  const terrain = relief && !isFlatRelief(relief) ? createGround(gridCells, gridToWorld, relief, town) : null;
+  /** Hauteur du terrain au décalage (lx, lz) du centre de la case (x, z). */
+  const heightNear = (x: number, z: number, lx: number, lz: number) => {
+    if (town) return terrain!.heightAt(...town.point(x, z, lx, lz));
+    const [wx, , wz] = toWorldPosition(x, 0, z);
+    return terrain!.heightAt(wx + lx, wz + lz);
+  };
   /** Hauteur du terrain (y monde) autour de la case (x, z), en coordonnées locales à la case. */
-  const groundOf = terrain
-    ? (x: number, z: number) => {
-        const [wx, , wz] = toWorldPosition(x, 0, z);
-        return (lx: number, lz: number) => terrain.heightAt(wx + lx, wz + lz);
-      }
-    : undefined;
+  const groundOf = terrain ? (x: number, z: number) => (lx: number, lz: number) => heightNear(x, z, lx, lz) : undefined;
   /** Position monde du centre d'une cellule, relevée au niveau de son bâtiment. */
   const cellWorld = (cell: GridCell): [number, number, number] => {
     const [wx, wy, wz] = toWorldPosition(cell.x, cell.y, cell.z);
@@ -455,14 +470,24 @@ function collectVillageParts(
     fallHeight: number,
     lamp: RoomLamp | undefined,
     solids?: number[],
+    /** Ville ronde : secteurs où courber ; 0 pour ce qui est déjà posé dans le monde. */
+    sectors = town ? sectorsAt(z) : 0,
   ) => {
     // Obstacles du promeneur (meubles, puits…) : boîte englobante de leurs parts, en monde.
     const obstacles = new Map<Obstacle, number[]>();
     // Charnières de porte en monde : une par porte (ses pièces mobiles partagent la même).
     const doors = new Map<DoorHinge, DoorHinge>();
-    const toWorld = ([a, b, c]: Vec3): Vec3 => [a + cellCenter.x, b + cellCenter.y, c + cellCenter.z];
+    const toWorld = ([a, b, c]: Vec3): Vec3 => {
+      const [px, py, pz] = [a + cellCenter.x, b + cellCenter.y, c + cellCenter.z];
+      if (!sectors) return [px, py, pz];
+      const [wx, wz] = bendFlat(px, pz, sectors);
+      return [wx, py, wz];
+    };
+    // Ville ronde : un chunk est une part de l'anneau, rue intérieure comprise (les rangs n'ont pas tous les mêmes secteurs).
+    const chunkColumn = town ? town.sliceOf(x, z) : `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`;
     for (const p of parts) {
       p.matrix.premultiply(translation);
+      if (sectors) p.geo = cutForBend(p.geo, p.matrix);
       const interiorMode = !lamp || !p.interior ? 0 : p.interior === 'shell' ? 1 : 2;
       const lampDx = lamp?.dx ?? 0;
       const lampDz = lamp?.dz ?? 0;
@@ -475,9 +500,7 @@ function collectVillageParts(
       const doorId = door ? `${x},${Math.round(cellCenter.y * 100)},${z}` : undefined;
       const key = matKey(p.mat);
       // Les pièces mobiles d'une porte forment leur propre groupe (la page les fait pivoter).
-      const chunk = doorId
-        ? `door:${doorId}|${key}`
-        : `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}|${key}${p.lod ? '|detail' : ''}`;
+      const chunk = doorId ? `door:${doorId}|${key}` : `${chunkColumn}|${key}${p.lod ? '|detail' : ''}`;
       if (p.obstacle && solids) {
         const box = worldBounds(p);
         const union = obstacles.get(p.obstacle);
@@ -504,6 +527,7 @@ function collectVillageParts(
         interiorMode,
         lampDx,
         lampDz,
+        sectors,
       });
     }
     for (const box of obstacles.values()) solids?.push(...box);
@@ -521,8 +545,8 @@ function collectVillageParts(
       const lamp = roomLamps.get(cell);
       let groundAt: CellContext['groundAt'] = null;
       if (terrain) {
-        const [wx, wy, wz] = cellWorld(cell);
-        groundAt = (lx, lz) => terrain.heightAt(wx + lx, wz + lz) - wy;
+        const [, wy] = cellWorld(cell);
+        groundAt = (lx, lz) => heightNear(cell.x, cell.z, lx, lz) - wy;
       }
       return {
         cell,
@@ -593,7 +617,10 @@ function collectVillageParts(
       translation.makeTranslation(wx, wy, wz);
       const cellCenter = new THREE.Vector3(wx, wy, wz);
       const spawn = cell.spawnedAt ?? 0;
-      for (const { x, z } of ctx.flues) mouths.push(wx + x, wy + ctx.settings.ridgeY + FLUE_MOUTH, wz + z);
+      for (const { x, z } of ctx.flues) {
+        const [fx, fz] = town ? bend(wx + x, wz + z, sectorsAt(cell.z)) : [wx + x, wz + z];
+        mouths.push(fx, wy + ctx.settings.ridgeY + FLUE_MOUTH, fz);
+      }
       const fallHeight = cell.type === BlockType.Roof ? ROOF_DROP_HEIGHT : 0;
 
       addParts(out, cellParts, cell.x, cell.z, cellCenter, spawn, fallHeight, lamp, explore ? solids : undefined);
@@ -642,7 +669,7 @@ function collectVillageParts(
       collected.push(...placed);
     }
     if (cache) cache.paving = freshPaving;
-    if (river && terrain) {
+    if (river && terrain && !town) {
       const plan = (x: number, z: number): [number, number] => {
         const [wx, , wz] = toWorldPosition(x, 0, z);
         return [wx, wz];
@@ -668,8 +695,23 @@ function collectVillageParts(
       addParts(collected, parts, x, z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined, explore ? colliders : undefined);
     }
   }
+  if (!town) return { parts: collected, colliders, chimneys };
 
-  return { parts: collected, colliders, chimneys };
+  // Ville ronde : volumes de la bande, puis ce qui est posé droit dans le monde — le puits de la place.
+  const solids = bandBoxes(colliders);
+  translation.makeTranslation(0, terrain ? terrain.heightAt(0, 0) : 0, 0);
+  const centre = new THREE.Vector3().setFromMatrixPosition(translation);
+  addParts(collected, placeWell(settings), 0, -1, centre, 0, 0, undefined, explore ? solids : undefined, 0);
+  if (river && terrain) {
+    translation.identity();
+    const moored = quay && mooringAt(quay, river, [0, 0], terrain.heightAt);
+    const bridged = spans.map((span) => bridgeBetween(span, river, [0, 0], terrain.heightAt, settings.wallBaseColor));
+    for (const { parts, colliders: boxes } of [...bridged, ...(moored ? [moored] : [])]) {
+      addParts(collected, parts, 0, -1, new THREE.Vector3(), 0, 0, undefined, undefined, 0);
+      if (explore) for (const value of boxes) solids.push(value);
+    }
+  }
+  return { parts: collected, colliders: solids, chimneys };
 }
 
 /** Boîte englobante de chaque géométrie du cache (calculée à part : on ne touche pas aux géométries partagées). */
@@ -718,11 +760,12 @@ function isFinitePart(p: Part): boolean {
  *  - normal   : Int8 normalisé × 3 (précision 1/127, invisible à l'éclairage) ;
  *  - color    : Uint8 normalisé × 3 (couleur plate par part, × l'attribut
  *    `shade` de la géométrie si elle en a un : sols, ombres de contact) ;
- *  - aCell    : Int16 × 4 = (pivot de la cellule : x et z × 2, y × 100 ; w) avec
+ *  - aCell    : Int16 × 4 = (pivot de la cellule : x et z × 64, y × 100 ; w) avec
  *    w = code × 4 + mode d'éclairage intérieur (0, 1 coque, 2 aménagement) ;
  *    code = hauteur de chute × 100 (mode 0) ou décalage vers le chandelier
  *    de la pièce, (dx + 16) × 32 + (dz + 16) (mode > 0 : une pièce ne tombe pas).
- *    En plan les pivots sont sur des demi-unités (toWorldPosition) ; en
+ *    En plan les pivots sont sur des demi-unités (toWorldPosition), exacts ;
+ *    au 64e d'unité dans une ville ronde, où la géométrie est courbée ici ; en
  *    hauteur, au centième (niveau du bâtiment sur un terrain en pente, voir
  *    ground.ts) : exacts ; lu en flottants par le shader (growMaterial.ts) ;
  *  - aSpawn   : Float32 (horodatage en secondes, a besoin de la précision).
@@ -785,9 +828,12 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
     const r = Math.round(color.r * 255);
     const g = Math.round(color.g * 255);
     const b = Math.round(color.b * 255);
-    const cx = Math.round(p.cellCenter.x * 2);
+    const [pivotX, pivotZ] = p.sectors
+      ? bend(p.cellCenter.x, p.cellCenter.z, p.sectors)
+      : [p.cellCenter.x, p.cellCenter.z];
+    const cx = Math.round(pivotX * 64);
     const cy = Math.round(p.cellCenter.y * 100);
-    const cz = Math.round(p.cellCenter.z * 2);
+    const cz = Math.round(pivotZ * 64);
     // w = code × 4 + mode d'éclairage intérieur (décodé dans growMaterial.ts).
     // Code : hauteur de chute × 100 hors pièces (seuls les toits tombent) ;
     // dans une pièce, le décalage vers son chandelier ((dx+16) × 32 + dz+16).
@@ -800,11 +846,15 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
       const o = (offset + i) * 3;
 
       v.fromBufferAttribute(posAttr, i).applyMatrix4(p.matrix);
+      let sin = 0;
+      let cos = 1;
+      if (p.sectors) [v.x, v.z, sin, cos] = bendFlat(v.x, v.z, p.sectors);
       positions[o] = v.x;
       positions[o + 1] = v.y;
       positions[o + 2] = v.z;
 
       n.fromBufferAttribute(norAttr, i).applyMatrix3(normalMatrix).normalize();
+      if (p.sectors) n.set(n.x * cos + n.z * sin, n.y, n.z * cos - n.x * sin);
       normals[o] = Math.round(n.x * 127);
       normals[o + 1] = Math.round(n.y * 127);
       normals[o + 2] = Math.round(n.z * 127);

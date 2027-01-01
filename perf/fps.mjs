@@ -7,14 +7,15 @@
  * À comparer avant / après un changement, sur la même machine (git stash) :
  * une baisse est une régression, on ne livre pas (AGENTS.md).
  * `FPS_STYLE=painted` mesure le style peint, `FPS_RIVER=1` un village traversé par une rivière,
- * `FPS_MOTION=1` la scène animée (eau, fumée, feuillage).
+ * `FPS_MOTION=1` la scène animée (eau, fumée, feuillage), `FPS_RINGS=2,3` des villes rondes.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const SIZES = (process.env.FPS_SIZES ?? '12,20').split(',').map(Number);
+const ROUND = process.env.FPS_RINGS !== undefined;
+const SIZES = (process.env.FPS_RINGS ?? process.env.FPS_SIZES ?? '12,20').split(',').map(Number);
 const STYLE = process.env.FPS_STYLE ?? 'realistic';
 const RIVER = process.env.FPS_RIVER === '1';
 const MOTION = process.env.FPS_MOTION === '1';
@@ -96,11 +97,11 @@ try {
   await evaluate(`window.villagecraft.setSettings({ renderStyle: ${JSON.stringify(STYLE)}, animated: ${MOTION} })`);
   const results = [];
   for (const size of SIZES) {
-    await evaluate(`window.villagecraft.generate({ seed: 3, size: ${size}, river: ${RIVER} })`);
+    await evaluate(`window.villagecraft.generate({ seed: 3, ${ROUND ? 'rings' : 'size'}: ${size}, river: ${RIVER} })`);
     await sleep(4000);
     const fps = await evaluate(`(async () => {
       const api = window.villagecraft;
-      const radius = ${size} * 1.5;
+      const radius = ${ROUND ? [9, 15, 23][size - 1] : size} * 1.5;
       let frames = 0;
       const t0 = performance.now();
       await new Promise((done) => {
@@ -115,7 +116,7 @@ try {
       });
       return frames / ((performance.now() - t0) / 1000);
     })()`);
-    results.push(`${size}×${size}: ${Math.round(fps)} images/s`);
+    results.push(`${ROUND ? `${size} anneaux` : `${size}×${size}`}: ${Math.round(fps)} images/s`);
   }
   process.stdout.write(`\n${renderer}\n${results.join('\n')}\n\n`);
   ws.close();

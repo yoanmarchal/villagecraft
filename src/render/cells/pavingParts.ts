@@ -22,6 +22,7 @@ import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
 import { boxGeo, STONE_EDGE, stoneBlockGeo } from '../geometryCache';
 import { mul, part, xform, type Part } from '../parts';
 import { drapeMatrix, type HeightFn } from './drape';
+import { sectorsAt, type RoundTown } from '../../town';
 
 /** Lit de terre et de sable, visible entre les pavés. */
 const BEDDING_COLOR = '#5f574c';
@@ -54,6 +55,8 @@ const MIN_PIECE = 0.03;
  * courbe, ou s'y enfoncerait.
  */
 const BEDDING_PATCHES = 3;
+/** Ville ronde : dalles du lit de pose sur un tour complet (un pas de 6°). */
+const BEND_PATCHES = 60;
 
 /** Hash entier → [0, 1), stable (jamais Math.random : même village → mêmes pavés). */
 function hash3(a: number, b: number, c: number): number {
@@ -95,6 +98,16 @@ export interface PavedExtent {
   wet?: ReadonlySet<string>;
   /** Têtes de pont et pied du ponton : pavés, mais laissés dégagés comme une rue. */
   landings?: ReadonlySet<string>;
+  /** Ville ronde (town.ts) : ses cases remplacent le rectangle `width` × `depth`. */
+  town?: RoundTown | null;
+}
+
+/** Toutes les cases de la ville, rues et place d'une ville ronde comprises. */
+export function townColumns({ width, depth, town }: PavedExtent): Array<[x: number, z: number]> {
+  if (town) return town.columns();
+  const list: Array<[number, number]> = [];
+  for (let x = 0; x < width; x += 1) for (let z = 0; z < depth; z += 1) list.push([x, z]);
+  return list;
 }
 
 /**
@@ -102,32 +115,29 @@ export interface PavedExtent {
  * comprises, et celles sous une arche. Pavées comme le reste, mais le décor
  * les laisse dégagées — comme la rivière, comptée ici.
  */
-export function streetCells(lookup: CellLookup, { width, depth, wet, landings }: PavedExtent): Set<string> {
+export function streetCells(lookup: CellLookup, extent: PavedExtent): Set<string> {
+  const { wet, landings, town } = extent;
   const builtAt = (x: number, z: number) => hasOccupiedCell(lookup, x, 0, z);
   const streets = new Set<string>([...(wet ?? []), ...(landings ?? [])]);
-  for (let x = 0; x < width; x += 1) {
-    for (let z = 0; z < depth; z += 1) {
-      if (builtAt(x, z)) continue;
-      // Sous une arche (rue large : la case du milieu ne touche aucun bâtiment).
-      let nearBuilding = hasOccupiedCell(lookup, x, 1, z);
-      for (let dx = -1; dx <= 1 && !nearBuilding; dx += 1) {
-        for (let dz = -1; dz <= 1 && !nearBuilding; dz += 1) {
-          nearBuilding = builtAt(x + dx, z + dz);
-        }
+  for (const [x, z] of townColumns(extent)) {
+    if (builtAt(x, z)) continue;
+    // Sous une arche (rue large : la case du milieu ne touche aucun bâtiment) ; rues circulaires et place d'une ville ronde.
+    let nearBuilding = hasOccupiedCell(lookup, x, 1, z) || (!!town && !town.isLot(x, z));
+    for (let dx = -1; dx <= 1 && !nearBuilding; dx += 1) {
+      for (let dz = -1; dz <= 1 && !nearBuilding; dz += 1) {
+        nearBuilding = builtAt(x + dx, z + dz);
       }
-      if (nearBuilding) streets.add(`${x},${z}`);
     }
+    if (nearBuilding) streets.add(`${x},${z}`);
   }
   return streets;
 }
 
 /** Cases pavées ("x,z") : toutes les cases vides au sol de la grille, hors de la rivière. */
-export function pavedCells(lookup: CellLookup, { width, depth, wet }: PavedExtent): Set<string> {
+export function pavedCells(lookup: CellLookup, extent: PavedExtent): Set<string> {
   const paved = new Set<string>();
-  for (let x = 0; x < width; x += 1) {
-    for (let z = 0; z < depth; z += 1) {
-      if (!hasOccupiedCell(lookup, x, 0, z) && !wet?.has(`${x},${z}`)) paved.add(`${x},${z}`);
-    }
+  for (const [x, z] of townColumns(extent)) {
+    if (!hasOccupiedCell(lookup, x, 0, z) && !extent.wet?.has(`${x},${z}`)) paved.add(`${x},${z}`);
   }
   return paved;
 }
@@ -153,22 +163,28 @@ export function pavingParts(
   const builtAt = (x: number, z: number) => hasOccupiedCell(lookup, x, 0, z);
   // Cases pavées d'abord : la lisière dépend des voisines.
   const paved = pavedCells(lookup, ground);
-  /** La case voisine est de l'herbe : ni pavée, ni bâtie. */
-  const grassAt = (x: number, z: number) => !paved.has(`${x},${z}`) && !builtAt(x, z);
+  const { town } = ground;
+  const beside = (x: number, z: number, dx: number, dz: number) =>
+    town ? town.neighbour(x, z, dx, dz) : ([x + dx, z + dz] as const);
+  /** La case voisine est de l'herbe : ni pavée, ni bâtie (le socle du puits d'une ville ronde n'en est pas). */
+  const grassAt = (x: number, z: number, dx: number, dz: number) => {
+    const [nx, nz] = beside(x, z, dx, dz);
+    return !paved.has(`${nx},${nz}`) && !builtAt(nx, nz) && !(town && nz < 0 && !town.has(nz));
+  };
+  const pavedAt = (x: number, z: number, dx: number) => paved.has(beside(x, z, dx, 0).join(','));
   const mat = { roughness: 0.92 };
   const result: Array<{ x: number; z: number; signature: string; parts: Part[] }> = [];
 
   for (const key of paved) {
     const [x, z] = key.split(',').map(Number);
     const grass = {
-      left: grassAt(x - 1, z),
-      right: grassAt(x + 1, z),
-      back: grassAt(x, z - 1),
-      front: grassAt(x, z + 1),
+      left: grassAt(x, z, -1, 0),
+      right: grassAt(x, z, 1, 0),
+      back: grassAt(x, z, 0, -1),
+      front: grassAt(x, z, 0, 1),
     };
     const signature =
-      `${+grass.left}${+grass.right}${+grass.back}${+grass.front}` +
-      `${+paved.has(`${x - 1},${z}`)}${+paved.has(`${x + 1},${z}`)}`;
+      `${+grass.left}${+grass.right}${+grass.back}${+grass.front}` + `${+pavedAt(x, z, -1)}${+pavedAt(x, z, 1)}`;
     if (reuse?.(x, z, signature)) {
       result.push({ x, z, signature, parts: [] });
       continue;
@@ -182,10 +198,12 @@ export function pavingParts(
     const heightAt = groundOf?.(x, z);
     const parts: Part[] = [];
     const patches = heightAt ? BEDDING_PATCHES : 1;
-    const patchGeo = boxGeo(+((x1 - x0) / patches).toFixed(3), BEDDING_H, +((z1 - z0) / patches).toFixed(3));
-    for (let i = 0; i < patches; i += 1) {
+    // Ville ronde : assez de dalles en travers pour suivre la courbe.
+    const across = town ? Math.max(patches, Math.ceil(BEND_PATCHES / sectorsAt(z))) : patches;
+    const patchGeo = boxGeo(+((x1 - x0) / across).toFixed(3), BEDDING_H, +((z1 - z0) / patches).toFixed(3));
+    for (let i = 0; i < across; i += 1) {
       for (let j = 0; j < patches; j += 1) {
-        const px = x0 + ((i + 0.5) * (x1 - x0)) / patches;
+        const px = x0 + ((i + 0.5) * (x1 - x0)) / across;
         const pz = z0 + ((j + 0.5) * (z1 - z0)) / patches;
         // Lit de pose : détail fin avec les pavés. Au loin, une plaque à leur
         // teinte moyenne, juste dessous (cachée de près par le lit), en tient lieu.
@@ -233,8 +251,9 @@ export function pavingParts(
         const cut0 = from < -0.5;
         const cut1 = to > 0.5;
         // Une coupe n'est interne (ni joint ni arrondi) que si la rue continue de l'autre côté.
-        const joined0 = cut0 && paved.has(`${x - 1},${z}`);
-        const joined1 = cut1 && paved.has(`${x + 1},${z}`);
+        // (Couture d'une ville ronde : l'appareil n'y boucle pas, elle fait un joint.)
+        const joined0 = cut0 && pavedAt(x, z, -1) && !(town && x === 0);
+        const joined1 = cut1 && pavedAt(x, z, 1) && !(town && x === sectorsAt(z) - 1);
         const px0 = Math.max(from, -0.5) + (joined0 ? 0 : JOINT / 2);
         const px1 = Math.min(to, 0.5) - (joined1 ? 0 : JOINT / 2);
         if (px1 - px0 < MIN_PIECE) continue;

@@ -34,6 +34,8 @@ interface TerrainProps {
   relief: Relief;
   gridWidth: number;
   gridDepth: number;
+  /** Ville ronde : nombre d'anneaux ; 0 : ville carrée. */
+  rings: number;
   /** Usure de l'herbe autour du village (grass.ts). */
   wear: WearMap;
   /** Touffes d'herbe (coupées au plus bas niveau de qualité). */
@@ -52,6 +54,7 @@ export function Terrain({
   relief,
   gridWidth,
   gridDepth,
+  rings,
   wear,
   tufts,
   painted,
@@ -106,6 +109,7 @@ export function Terrain({
         <GrassTufts
           gridWidth={gridWidth}
           gridDepth={gridDepth}
+          rings={rings}
           flatRadius={flatRadius}
           relief={relief}
           grassColor={grassColor}
