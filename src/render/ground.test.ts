@@ -294,7 +294,8 @@ describe('village sur un terrain en pente', () => {
       }),
     );
     let checked = 0;
-    for (const { geometry } of groups) {
+    for (const { geometry, mat } of groups) {
+      if (mat.cloth) continue; // linge : pivot au point d'accroche du drap
       const cell = geometry.getAttribute('aCell');
       for (let i = 0; i < cell.count; i += 53) {
         const key = `${cell.getX(i)},${cell.getY(i)},${cell.getZ(i)}`;

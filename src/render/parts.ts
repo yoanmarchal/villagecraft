@@ -36,6 +36,11 @@ export interface MaterialSpec {
    * (masonryParts.ts). Jamais sur les menuiseries, pierres de taille, cadres…
    */
   masonry?: boolean;
+  /**
+   * Linge, qui bouge au vent quand la scène est animée (motion.ts) : groupe à part,
+   * pour que le reste du village n'en paie rien. Géométrie pendue sous son origine (`clothGeo`).
+   */
+  cloth?: boolean;
 }
 
 /**
@@ -152,7 +157,7 @@ const quantize = (v: number) => Math.round(v * 20) / 20;
 
 export function matKey(m: MaterialSpec): string {
   const t = m.transparent ? `t${m.opacity ?? 1}` : 'o';
-  return `${quantize(m.roughness)}|${quantize(m.metalness ?? 0)}|${t}${m.glow ? '|glow' : ''}${m.doubleSide ? '|ds' : ''}${m.masonry ? '|m' : ''}`;
+  return `${quantize(m.roughness)}|${quantize(m.metalness ?? 0)}|${t}${m.glow ? '|glow' : ''}${m.doubleSide ? '|ds' : ''}${m.masonry ? '|m' : ''}${m.cloth ? '|cloth' : ''}`;
 }
 
 const _euler = new THREE.Euler();

@@ -78,6 +78,11 @@ export function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   return getGeo(`box|${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
 }
 
+/** Drap pendu sous l'origine, assez découpé pour onduler au vent (motion.ts). */
+export function clothGeo(w: number, h: number, d: number): THREE.BufferGeometry {
+  return getGeo(`cloth|${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d, 2, 4, 1).translate(0, -h / 2, 0));
+}
+
 /** Boîte d'un assemblage : centre (x, y, z), puis cotes (largeur, hauteur, profondeur). */
 export type BoxSpec = readonly [x: number, y: number, z: number, w: number, h: number, d: number];
 
