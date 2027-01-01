@@ -29,6 +29,9 @@ export const API_VERSION = 1;
 
 const TOWN_KEYS = new Set(['gridSize', 'townShape', 'townRings']);
 
+/** Attente maximale du début d'une construction ; un réglage qui n'en demande pas l'épuise. */
+const REQUEST_DELAY_MS = 150;
+
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -44,8 +47,10 @@ function checkColumn(x: number, z: number): void {
 
 /** Le village est reconstruit, ses blocs ont fini d'apparaître, et deux images sont passées. */
 async function settled(): Promise<void> {
-  // Le worker reçoit la demande au rendu React suivant le commit.
-  await frame();
+  // Le worker reçoit la demande après le rendu React du commit, parfois plusieurs images plus tard.
+  const deadline = performance.now() + REQUEST_DELAY_MS;
+  do await frame();
+  while (!sceneBridge.isBuilding() && performance.now() < deadline);
   for (let i = 0; i < 600 && sceneBridge.isBuilding(); i += 1) await sleep(25);
   const pop = sceneBridge.latestSpawn() + POP_DURATION - performance.now() / 1000;
   if (pop > 0) await sleep(pop * 1000 + 50);
