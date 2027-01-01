@@ -2,8 +2,9 @@
 
 import * as THREE from 'three';
 import type { WearMap } from './grass';
+import { createRiverUniforms, type RiverUniforms } from './reliefUniforms';
 
-export interface WearUniforms {
+export interface WearUniforms extends RiverUniforms {
   uWear: { value: THREE.DataTexture };
   uWearSize: { value: THREE.Vector2 };
 }
@@ -22,6 +23,7 @@ export function createWearUniforms(): WearUniforms {
   return {
     uWear: { value: wearTexture({ data: new Uint8Array(1), width: 1, depth: 1 }) },
     uWearSize: { value: new THREE.Vector2(1, 1) },
+    ...createRiverUniforms(),
   };
 }
 

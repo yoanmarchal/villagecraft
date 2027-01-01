@@ -52,7 +52,7 @@ Read the file for the area you touch first: each one records how it works, and t
 - [docs/rendering.md](docs/rendering.md) — rendering pipeline, chunk cache, render settings, geometry cache and vertex format, on-demand rendering, ambient occlusion and build chunks, sky, landscape, light, surface detail, post chain.
 - [docs/exterior.md](docs/exterior.md) — stone facing, quoins, parapets and merlons, roofs and spires, joinery, openings.
 - [docs/interiors.md](docs/interiors.md) — hollow blocks, rounded junctions, interior light, furniture, doors, fireplaces, stairs.
-- [docs/terrain.md](docs/terrain.md) — sloping terrain, terrain shape, building levels, plinth.
+- [docs/terrain.md](docs/terrain.md) — sloping terrain, terrain shape, building levels, plinth, river ([docs/water-plan.md](docs/water-plan.md) for its decisions).
 - [docs/village-rules.md](docs/village-rules.md) — grid, `BlockType`s, towers, ramparts, roof ridges, arches, paving, windows, generation, grid size.
 - [docs/app.md](docs/app.md) — grid controller and undo, share links, persistence, scene interaction and raycasting, loading screen, toolbar, control panel, the `window.villagecraft` API and the MCP server ([tools/mcp/](tools/mcp/README.md)).
 - [docs/painted-style-plan.md](docs/painted-style-plan.md) — painted style inspired by Shadeland: analysis, steps, decisions (both passes done, remaining gaps listed at the end; realistic stays the default).

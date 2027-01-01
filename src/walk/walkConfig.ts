@@ -14,6 +14,8 @@ export const EYE_HEIGHT = m(1.62);
 export const WALKER_RADIUS = m(0.25);
 /** Marche franchie sans sauter (bordure, seuil, soubassement bas). */
 export const STEP_HEIGHT = m(0.4);
+/** Profondeur d'eau où l'on s'arrête : on se mouille les pieds, on ne nage pas. */
+export const WADE_DEPTH = m(0.35);
 
 /** Vitesse de marche et de course (unités / s). */
 export const WALK_SPEED = m(1.6);

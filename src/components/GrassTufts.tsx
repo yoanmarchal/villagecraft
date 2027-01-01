@@ -14,6 +14,7 @@ import type { Relief } from '../render/relief';
 import type { WearUniforms } from '../render/wearUniforms';
 import { injectStreetLight } from '../render/streetLight';
 import { injectWorldDetail } from '../render/surfaceDetail';
+import { setRiverShader } from '../render/reliefUniforms';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 
 interface GrassTuftsProps {
@@ -139,6 +140,7 @@ export function GrassTufts({
   );
 
   useLayoutEffect(() => setPainted(material, painted), [material, painted]);
+  useLayoutEffect(() => setRiverShader(material, relief.river !== null), [material, relief]);
 
   useLayoutEffect(() => {
     const mesh = ref.current;

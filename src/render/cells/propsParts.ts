@@ -20,7 +20,7 @@ import type { CellLookup } from '../../utils/cellUtils';
 import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
-import { isYardCell, PAVING_TOP, streetCells } from './pavingParts';
+import { isYardCell, PAVING_TOP, streetCells, type PavedExtent } from './pavingParts';
 import { slopeAt, type HeightFn } from './drape';
 import { clothesLine } from './laundryParts';
 import { HUMAN_SCALE } from '../../config/scale';
@@ -476,7 +476,7 @@ function wellCells(yards: Set<string>, streets: Set<string>, width: number, dept
 
 export function propsParts(
   lookup: CellLookup,
-  ground: { width: number; depth: number },
+  ground: PavedExtent,
   settings: RenderSettings,
   /** Terrain en pente : hauteur du sol autour de chaque case (absent : sol plat à y = 0). */
   groundOf?: (x: number, z: number) => HeightFn,

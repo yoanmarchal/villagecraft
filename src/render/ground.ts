@@ -17,6 +17,7 @@
 
 import type { GridCell } from '../types';
 import { isFlatRelief, reliefBound, reliefHeight, type Relief } from './relief';
+import { waterLevelAt } from './river';
 
 type ToWorld = (x: number, y: number, z: number) => [number, number, number];
 
@@ -30,6 +31,9 @@ export interface Ground {
    */
   baseAt: (x: number, z: number) => number;
 }
+
+/** Plancher d'une maison bâtie dans l'eau : au sec, à cette hauteur au-dessus de la rivière. */
+const DRY_FLOOR = 0.12;
 
 /** Échantillons par côté de case pour chercher le point haut du terrain sous un bloc. */
 const SAMPLES = 5;
@@ -51,6 +55,7 @@ export function createGround(cells: GridCell[], toWorldPosition: ToWorld, relief
         top = Math.max(top, heightAt(wx - 0.5 + i / (SAMPLES - 1), wz - 0.5 + j / (SAMPLES - 1)));
       }
     }
+    top = Math.max(top, waterLevelAt(relief.river, wx, wz) + DRY_FLOOR);
     // Au centième : le pivot des cellules est stocké en entiers (voir mergeParts).
     return Math.ceil(top * 100 - 1e-6) / 100;
   };
@@ -123,7 +128,11 @@ export function raycastGround(
 ): { t: number; x: number; z: number } | null {
   const [ox, oy, oz] = origin;
   const [dx, dy, dz] = direction;
-  const above = (t: number) => oy + dy * t - ground.heightAt(ox + dx * t, oz + dz * t);
+  // La surface visée est celle qu'on voit : l'eau, pas le fond de la rivière.
+  const above = (t: number) => {
+    const [x, z] = [ox + dx * t, oz + dz * t];
+    return oy + dy * t - Math.max(ground.heightAt(x, z), waterLevelAt(ground.relief.river, x, z));
+  };
   if (above(0) <= 0) return { t: 0, x: ox, z: oz };
   if (isFlatRelief(ground.relief)) {
     if (dy >= 0) return null;

@@ -28,3 +28,7 @@ Walking through the village at eye level, into the houses and up their stairs: t
 - **Door panels as obstacles** while open.
 - **Touch**: virtual stick + drag to look (no pointer lock on mobile).
 - **API**: expose walk mode on `window.villagecraft` (enter at a point, look) for MCP screenshots at eye level.
+
+## River
+
+`WalkWorld.waterAt` gives the water level; the walker stops where the water is deeper than `WADE_DEPTH`, but can always step back to shallower ground. Bridges, the jetty and the boat bring their own colliders. `bridgeParts.test.ts` walks across real generated bridges and checks that the water stops the walker beside them.

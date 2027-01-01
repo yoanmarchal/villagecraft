@@ -8,8 +8,9 @@
  */
 
 import * as THREE from 'three';
-import { terrainHeight } from './landscape';
+import { terrainHeight, valleyShare } from './landscape';
 import { reliefHeight, type Relief } from './relief';
+import { riverHeight, type River } from './river';
 
 /** Subdivisions par côté hors du village : les collines sont douces, ~2 unités par maille suffisent. */
 const SEGMENTS = 160;
@@ -43,7 +44,8 @@ export interface TerrainMesh {
   hi: number;
 }
 
-export function terrainMesh(reach: number, flatRadius: number, fine: number): TerrainMesh {
+/** `river` : creusée jusqu'à l'horizon ; `applyRelief` la reprend avec le relief dans la zone fine. */
+export function terrainMesh(reach: number, flatRadius: number, fine: number, river: River | null = null): TerrainMesh {
   const coords = axisCoords(reach, fine);
   const n = coords.length;
   const positions = new Float32Array(n * n * 3);
@@ -51,9 +53,9 @@ export function terrainMesh(reach: number, flatRadius: number, fine: number): Te
   for (let j = 0; j < n; j += 1) {
     for (let i = 0; i < n; i += 1) {
       const v = j * n + i;
-      hills[v] = terrainHeight(coords[i], coords[j], flatRadius);
+      hills[v] = terrainHeight(coords[i], coords[j], flatRadius) * valleyShare(coords[i], coords[j], flatRadius, river);
       positions[v * 3] = coords[i];
-      positions[v * 3 + 1] = hills[v];
+      positions[v * 3 + 1] = hills[v] + (river ? riverHeight(0, coords[i], coords[j], river) : 0);
       positions[v * 3 + 2] = coords[j];
     }
   }

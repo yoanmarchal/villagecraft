@@ -57,7 +57,7 @@ export const MEADOW_ALBEDO = `
     vec3 flowerColor = mix(vec3(0.9, 0.86, 0.74), vec3(0.88, 0.62, 0.13), step(0.45, flowerKind));
     flowerColor = mix(flowerColor, vec3(0.42, 0.36, 0.68), step(0.62, flowerKind));
 
-    diffuseColor.rgb = mix(meadow, flowerColor, flower);
+    diffuseColor.rgb = vcShore(mix(meadow, flowerColor, flower), vDetailPos, vcDab.z * 0.05 + vcDab.x * 0.03);
     // Les lavis portent déjà les verts : la pente du relief, seule, traçait de longues bandes droites.
     vcMidTone = 0.9;
     vcDetailHeight = 0.0;

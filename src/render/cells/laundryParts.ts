@@ -9,6 +9,7 @@ import { meters } from '../../config/scale';
 import { boxGeo } from '../geometryCache';
 import { part, xform, type Part } from '../parts';
 import type { HeightFn } from './drape';
+import type { PavedExtent } from './pavingParts';
 
 /** Part des passages étroits qui reçoivent une corde. */
 const LINE_DENSITY = 0.5;
@@ -66,7 +67,7 @@ export function clothesLine(length: number, height: number, seed: number): Part[
 
 export function laundryParts(
   lookup: CellLookup,
-  ground: { width: number; depth: number },
+  ground: PavedExtent,
   /** Terrain en pente : hauteur du sol autour de chaque case (absent : sol plat à y = 0). */
   groundOf?: (x: number, z: number) => HeightFn,
   /** Niveau (y monde) du pied de chaque bâtiment ; absent : 0. */
@@ -79,7 +80,8 @@ export function laundryParts(
     // Ni au pied du mur, ni sous l'égout du toit.
     return up > 0.3 && up % 1 < 0.95 && !!cell?.isOccupied && isHollowType(cell.type);
   };
-  const open = (x: number, z: number) => ![0, 1].some((y) => getCell(lookup, x, y, z)?.isOccupied);
+  const open = (x: number, z: number) =>
+    !ground.wet?.has(`${x},${z}`) && ![0, 1].some((y) => getCell(lookup, x, y, z)?.isOccupied);
 
   const result: Array<{ x: number; z: number; parts: Part[] }> = [];
   for (const [dx, dz] of [

@@ -10,6 +10,7 @@
 import { createValueNoise } from '../utils/noise';
 import { groundHeight, hash2 } from './landscape';
 import type { Relief } from './relief';
+import { RIVER_GLSL, riverCells, WATER_LEVEL, WATER_MARGIN, waterLevelAt } from './river';
 import { meters } from '../config/scale';
 import { MEADOW_ALBEDO } from './paint/meadowGlsl';
 
@@ -28,8 +29,13 @@ export interface WearMap {
   depth: number;
 }
 
-/** `builtAt` : la case (de la grille) porte un bâtiment au sol. */
-export function wearMap(builtAt: (x: number, z: number) => boolean, gridWidth: number, gridDepth: number): WearMap {
+/** `builtAt` : la case (de la grille) porte un bâtiment au sol ; `wet` : cases de la rivière, dont l'herbe reste haute. */
+export function wearMap(
+  builtAt: (x: number, z: number) => boolean,
+  gridWidth: number,
+  gridDepth: number,
+  wet: ReadonlySet<string> = new Set(),
+): WearMap {
   const width = gridWidth + 2 * WEAR_MARGIN;
   const depth = gridDepth + 2 * WEAR_MARGIN;
   const data = new Uint8Array(width * depth);
@@ -68,6 +74,10 @@ export function wearMap(builtAt: (x: number, z: number) => boolean, gridWidth: n
     (z) => builtAt(lastX, z),
     (z, step, wear) => raise(lastX + step, z, wear),
   );
+  for (const key of wet) {
+    const [x, z] = key.split(',').map(Number);
+    data[(z + WEAR_MARGIN) * width + x + WEAR_MARGIN] = 0;
+  }
   return { data, width, depth };
 }
 
@@ -91,6 +101,8 @@ export function scatterTufts(gridWidth: number, gridDepth: number, flatRadius: n
   const tufts: Tuft[] = [];
   const halfX = gridWidth / 2;
   const halfZ = gridDepth / 2;
+  const { river } = relief;
+  const wet = riverCells(river, gridWidth, gridDepth);
   const nx = Math.ceil((halfX + TUFT_RING) / TUFT_SPACING);
   const nz = Math.ceil((halfZ + TUFT_RING) / TUFT_SPACING);
   for (let iz = -nz; iz <= nz; iz += 1) {
@@ -98,12 +110,16 @@ export function scatterTufts(gridWidth: number, gridDepth: number, flatRadius: n
       const x = (ix + hash2(ix, iz, 21) - 0.5) * TUFT_SPACING;
       const z = (iz + hash2(ix, iz, 22) - 0.5) * TUFT_SPACING;
       const edge = Math.max(Math.abs(x) - halfX, Math.abs(z) - halfZ);
-      if (edge < 0.06 || edge > TUFT_RING) continue;
+      if (edge > TUFT_RING) continue;
+      // Dans la grille, l'herbe ne pousse que sur les berges.
+      if (edge < 0.06 && !wet.has(`${Math.floor(x + halfX)},${Math.floor(z + halfZ)}`)) continue;
       // Plus clairsemées en s'éloignant : la couronne n'a pas de bord visible.
       const clump = Math.max(0, clumpNoise(x * 0.9, z * 0.9) - 0.42) * 3.5;
-      if (hash2(ix, iz, 23) > clump * (1 - edge / TUFT_RING)) continue;
+      if (hash2(ix, iz, 23) > clump * (1 - Math.max(0, edge) / TUFT_RING)) continue;
+      const y = groundHeight(x, z, flatRadius, relief);
+      if (y < waterLevelAt(river, x, z) + 0.06) continue;
       const scale = 0.5 + 0.35 * Math.min(1, clump) + 0.45 * hash2(ix, iz, 24);
-      tufts.push({ x, y: groundHeight(x, z, flatRadius, relief), z, scale, rotation: hash2(ix, iz, 25) * Math.PI * 2 });
+      tufts.push({ x, y, z, scale, rotation: hash2(ix, iz, 25) * Math.PI * 2 });
     }
   }
   return tufts;
@@ -128,8 +144,21 @@ export const WEAR_GLSL = `
   uniform sampler2D uWear;
   // Taille de la carte (cases), centrée sur le village.
   uniform vec2 uWearSize;
+  ${RIVER_GLSL}
   float vcWear(vec2 p) {
     return textureLod(uWear, p / uWearSize + 0.5, 0.0).r;
+  }
+  // Terre mouillée au ras de l'eau, limon dessous ; ragged déchire le bord.
+  vec3 vcShore(vec3 color, vec3 p, float ragged) {
+    #ifdef VC_RIVER
+    float above = p.y - (${WATER_LEVEL.toFixed(3)});
+    // Les autres creux du terrain restent en herbe.
+    float mud = step(vcRiverDistance(p.xz), uRiver.x + ${WATER_MARGIN.toFixed(3)});
+    mud *= 1.0 - smoothstep(0.05, 0.13, above + ragged);
+    return mix(color, mix(vec3(0.05, 0.05, 0.03), vec3(0.15, 0.115, 0.07), smoothstep(-0.2, 0.05, above)), mud * 0.92);
+    #else
+    return color;
+    #endif
   }
 `;
 
@@ -157,6 +186,7 @@ export const GRASS_ALBEDO = `
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.165, 0.075), smoothstep(0.12, 0.45, wearEdge) * 0.6);
     float bare = smoothstep(0.38, 0.62, wearEdge);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.152, 0.1), bare * 0.88);
+    diffuseColor.rgb = vcShore(diffuseColor.rgb, vDetailPos, (grassMottle - 0.44) * 0.16);
 
     diffuseColor.rgb *= 0.62 + 0.56 * grassMottle + (grassBlade - 0.5 * grassNear) * 0.3;
 

@@ -31,6 +31,7 @@ import {
   disposeReliefUniforms,
   updateReliefUniforms,
   type ReliefUniforms,
+  setRiverShader,
 } from '../render/reliefUniforms';
 import { useControlStore } from '../store/controlStore';
 import { useUiStore } from '../store/uiStore';
@@ -239,10 +240,13 @@ export function VillageMeshes({
   useLayoutEffect(() => {
     for (const { mat } of groups) {
       const set = materials.get(matKey(mat));
-      if (set && hasSurfaceDetail(mat)) setPainted(set.material, painted);
+      if (set && hasSurfaceDetail(mat)) {
+        setPainted(set.material, painted);
+        setRiverShader(set.material, shownRelief.river !== null);
+      }
     }
     invalidate();
-  }, [groups, materials, painted, invalidate]);
+  }, [groups, materials, painted, shownRelief, invalidate]);
 
   // Libère les matériaux qui ne servent plus (et tous au démontage).
   useEffect(() => {

@@ -88,14 +88,23 @@ const isBig = (column: number, row: number, r: number) => r % 2 === 0 && r < ROW
 /** Bloc posé à plat : son épaisseur (z local) devient la verticale. */
 const FLAT = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
 
+/** Emprise de la grille ; `wet` : cases de la rivière (river.ts), ni pavées ni meublées. */
+export interface PavedExtent {
+  width: number;
+  depth: number;
+  wet?: ReadonlySet<string>;
+  /** Têtes de pont et pied du ponton : pavés, mais laissés dégagés comme une rue. */
+  landings?: ReadonlySet<string>;
+}
+
 /**
  * Rues ("x,z") : les cases vides au sol qui touchent un bâtiment, diagonales
  * comprises, et celles sous une arche. Pavées comme le reste, mais le décor
- * les laisse dégagées.
+ * les laisse dégagées — comme la rivière, comptée ici.
  */
-export function streetCells(lookup: CellLookup, { width, depth }: { width: number; depth: number }): Set<string> {
+export function streetCells(lookup: CellLookup, { width, depth, wet, landings }: PavedExtent): Set<string> {
   const builtAt = (x: number, z: number) => hasOccupiedCell(lookup, x, 0, z);
-  const streets = new Set<string>();
+  const streets = new Set<string>([...(wet ?? []), ...(landings ?? [])]);
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
       if (builtAt(x, z)) continue;
@@ -112,12 +121,12 @@ export function streetCells(lookup: CellLookup, { width, depth }: { width: numbe
   return streets;
 }
 
-/** Cases pavées ("x,z") : toutes les cases vides au sol de la grille. */
-export function pavedCells(lookup: CellLookup, { width, depth }: { width: number; depth: number }): Set<string> {
+/** Cases pavées ("x,z") : toutes les cases vides au sol de la grille, hors de la rivière. */
+export function pavedCells(lookup: CellLookup, { width, depth, wet }: PavedExtent): Set<string> {
   const paved = new Set<string>();
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
-      if (!hasOccupiedCell(lookup, x, 0, z)) paved.add(`${x},${z}`);
+      if (!hasOccupiedCell(lookup, x, 0, z) && !wet?.has(`${x},${z}`)) paved.add(`${x},${z}`);
     }
   }
   return paved;
@@ -130,7 +139,7 @@ export function isYardCell(lookup: CellLookup, streets: Set<string>, x: number, 
 
 export function pavingParts(
   lookup: CellLookup,
-  ground: { width: number; depth: number },
+  ground: PavedExtent,
   /** Terrain en pente : hauteur du sol autour de chaque case (absent : sol plat à y = 0). */
   groundOf?: (x: number, z: number) => HeightFn,
   /**

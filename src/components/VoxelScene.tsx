@@ -8,6 +8,8 @@ import { PlacementPreview } from './PlacementPreview';
 import { SkyDome } from './SkyDome';
 import { wearMap } from '../render/grass';
 import { Terrain } from './Terrain';
+import { Water } from './Water';
+import { riverCells, waterLevelAt } from '../render/river';
 import { Trees } from './Trees';
 import { WalkControls } from './WalkControls';
 import { CameraFloor } from './CameraFloor';
@@ -287,8 +289,13 @@ export function VoxelScene({
   const ground = useMemo(() => createGround(cells, toWorldPosition, relief), [cells, toWorldPosition, relief]);
   const wear = useMemo(() => {
     const built = new Set(cells.filter(({ y }) => y === 0).map(({ x, z }) => `${x},${z}`));
-    return wearMap((x, z) => built.has(`${x},${z}`), gridWidth, gridDepth);
-  }, [cells, gridWidth, gridDepth]);
+    return wearMap(
+      (x, z) => built.has(`${x},${z}`),
+      gridWidth,
+      gridDepth,
+      riverCells(relief.river, gridWidth, gridDepth),
+    );
+  }, [cells, gridWidth, gridDepth, relief]);
   const streetLight = useMemo(() => {
     const footprint = cells.filter(({ y }) => y === 0);
     const built = new Set(footprint.map(({ x, z }) => `${x},${z}`));
@@ -301,10 +308,12 @@ export function VoxelScene({
     return streetLightMap((x, z) => built.has(`${x},${z}`), windows, gridWidth, gridDepth);
   }, [cells, ground, toWorldPosition, gridWidth, gridDepth]);
   useLayoutEffect(() => updateStreetLight(streetLight), [streetLight]);
-  const cameraFloor = useMemo(
+  const landAt = useMemo(
     () => (x: number, z: number) => groundHeight(x, z, flatRadius, shownRelief),
     [flatRadius, shownRelief],
   );
+  const waterAt = useMemo(() => (x: number, z: number) => waterLevelAt(shownRelief.river, x, z), [shownRelief]);
+  const cameraFloor = useMemo(() => (x: number, z: number) => Math.max(landAt(x, z), waterAt(x, z)), [landAt, waterAt]);
   // Monde de collision du promeneur : les volumes livrés par le worker avec
   // le village affiché (walk/cellColliders.ts). Le worker ne les construit
   // qu'en mode Explorer : en entrant en promenade, on attend cette livraison.
@@ -325,8 +334,8 @@ export function VoxelScene({
     const boxes = new Float32Array(colliders.length + trunks.length);
     boxes.set(colliders);
     boxes.set(trunks, colliders.length);
-    return createBoxWorld(boxes, cameraFloor, flatRadius);
-  }, [walking, colliders, trunks, cameraFloor, flatRadius]);
+    return createBoxWorld(boxes, landAt, flatRadius, waterAt);
+  }, [walking, colliders, trunks, landAt, waterAt, flatRadius]);
 
   // N8AO (~85 kB gzip) n'est chargé qu'une fois l'effet activé. Pas de
   // React.lazy + Suspense ici : l'EffectComposer ne recalcule ses passes que
@@ -501,6 +510,16 @@ export function VoxelScene({
         tufts={quality.tufts}
         painted={painted}
       />
+      {shownRelief.river && (
+        <Water
+          river={shownRelief.river}
+          relief={shownRelief}
+          reach={landscapeReach}
+          skyTop={skyTopColor}
+          skyHorizon={skyHorizonColor}
+          painted={painted}
+        />
+      )}
       <Trees
         gridSize={Math.max(gridWidth, gridDepth)}
         flatRadius={flatRadius}

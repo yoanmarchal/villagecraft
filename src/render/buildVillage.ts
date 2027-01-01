@@ -43,6 +43,9 @@ import {
 import { ROOF_DROP_HEIGHT } from './growMaterial';
 import type { CellContext } from './cells/context';
 import { houseSettings } from './cells/houseTints';
+import { riverCells } from './river';
+import { bridgeCell, bridgeParts, bridgeSites } from './cells/bridgeParts';
+import { mooringParts, mooringSite } from './cells/mooringParts';
 import { standardCellParts } from './cells/standardCellParts';
 import { wallWindowCellParts } from './cells/wallWindowCellParts';
 import { roofCellParts } from './cells/roofCellParts';
@@ -408,6 +411,17 @@ function collectVillageParts(
     typeof ground?.relief === 'number'
       ? reliefFor(Math.max(ground.width, ground.depth), ground.relief)
       : ground?.relief;
+  const river = relief?.river ?? null;
+  const shores = ground && { ...ground, wet: riverCells(river, ground.width, ground.depth) };
+  const bridges = river && shores ? bridgeSites(lookup, shores, river) : [];
+  const mooring = river && shores ? mooringSite(lookup, shores, river, bridges) : null;
+  const extent = shores && {
+    ...shores,
+    landings: new Set([
+      ...bridges.flatMap(({ line, from, to }) => [from, to].map((end) => bridgeCell(river!, line, end).join(','))),
+      ...(mooring ? [bridgeCell(river!, mooring.line, mooring.bank).join(',')] : []),
+    ]),
+  };
   const terrain = relief && !isFlatRelief(relief) ? createGround(cells, toWorldPosition, relief) : null;
   /** Hauteur du terrain (y monde) autour de la case (x, z), en coordonnées locales à la case. */
   const groundOf = terrain
@@ -597,14 +611,14 @@ function collectVillageParts(
   }
   if (cache) cache.buildings = fresh;
 
-  if (ground) {
+  if (extent) {
     // Pavés d'une case : repris du cache tant que ses voisines ne changent pas.
     const pavingKey = (x: number, z: number, signature: string) => `${x},${z}|${signature}`;
     const freshPaving = new Map<string, CollectedPart[]>();
     const reuse = cache
       ? (x: number, z: number, signature: string) => cache.paving.has(pavingKey(x, z, signature))
       : undefined;
-    for (const { x, z, signature, parts } of pavingParts(lookup, ground, groundOf, reuse)) {
+    for (const { x, z, signature, parts } of pavingParts(lookup, extent, groundOf, reuse)) {
       const key = pavingKey(x, z, signature);
       let placed = cache?.paving.get(key);
       if (!placed) {
@@ -618,10 +632,26 @@ function collectVillageParts(
       collected.push(...placed);
     }
     if (cache) cache.paving = freshPaving;
+    if (river && terrain) {
+      const plan = (x: number, z: number): [number, number] => {
+        const [wx, , wz] = toWorldPosition(x, 0, z);
+        return [wx, wz];
+      };
+      const moored = mooring && mooringParts(mooring, extent, river, plan, terrain.heightAt);
+      for (const piece of [
+        ...bridgeParts(bridges, river, plan, terrain.heightAt, settings.wallBaseColor),
+        ...(moored ? [moored] : []),
+      ]) {
+        const [wx, wz] = plan(piece.x, piece.z);
+        translation.makeTranslation(wx, 0, wz);
+        addParts(collected, piece.parts, piece.x, piece.z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined);
+        if (explore) for (const value of piece.colliders) colliders.push(value);
+      }
+    }
     // Décor posé sur les pavés, hors des rues (puits, charrettes, foin…), et linge au-dessus des rues.
     for (const { x, z, parts } of [
-      ...propsParts(lookup, ground, settings, groundOf),
-      ...laundryParts(lookup, ground, groundOf, terrain ? (x, z) => terrain.baseAt(x, z) : undefined),
+      ...propsParts(lookup, extent, settings, groundOf),
+      ...laundryParts(lookup, extent, groundOf, terrain ? (x, z) => terrain.baseAt(x, z) : undefined),
     ]) {
       const [wx, , wz] = toWorldPosition(x, 0, z);
       translation.makeTranslation(wx, 0, wz);

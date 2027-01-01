@@ -11,6 +11,7 @@
 
 import { createValueNoise } from '../utils/noise';
 import { FLAT_RELIEF, reliefHeight, type Relief } from './relief';
+import { BANK, riverCentre, riverDistance, WATER_LEVEL, type River } from './river';
 
 const hillNoise = createValueNoise(7919);
 const forestNoise = createValueNoise(104729);
@@ -38,12 +39,19 @@ export function terrainHeight(x: number, z: number, flatRadius: number): number 
   return rise * hillNoise(x * frequency + 31.7, z * frequency + 11.3) * flatRadius * 0.22;
 }
 
+/** Part des collines que garde le voisinage de la rivière : elle coule au fond d'une vallée, jamais sous une butte. */
+export function valleyShare(x: number, z: number, flatRadius: number, river: River | null): number {
+  if (!river) return 1;
+  const bank = river.half + BANK;
+  return smoothstep(bank + 2, bank + 2 + flatRadius * 0.7, riverDistance(river, x, z));
+}
+
 /**
  * Hauteur du sol en (x, z) monde, relief du village compris (relief.ts) : il
  * s'éteint bien avant `flatRadius`, les deux ne se recouvrent pas.
  */
 export function groundHeight(x: number, z: number, flatRadius: number, relief: Relief): number {
-  return terrainHeight(x, z, flatRadius) + reliefHeight(x, z, relief);
+  return terrainHeight(x, z, flatRadius) * valleyShare(x, z, flatRadius, relief.river) + reliefHeight(x, z, relief);
 }
 
 /** Feuillu étalé, feuillu élancé, sapin, pin à plateaux. */
@@ -124,6 +132,7 @@ export function scatterTrees(
       if (Math.hypot(x, z) > reach) continue;
       const edge = Math.max(Math.abs(x), Math.abs(z)) - half;
       if (edge < TREE_CLEARANCE) continue;
+      if (relief.river && riverDistance(relief.river, x, z) < relief.river.half + BANK + 0.4) continue;
 
       const grove = smoothstep(0.5, 0.6, forestNoise(x * 0.045, z * 0.045));
       const approach = 0.1 + 0.9 * smoothstep(0, 12, edge - TREE_CLEARANCE);
@@ -180,6 +189,7 @@ export function scatterUndergrowth(
       const z = (iz + hash2(ix, iz, 32) - 0.5) * UNDERGROWTH_SPACING;
       const edge = Math.max(Math.abs(x), Math.abs(z)) - half;
       if (edge < 0 || Math.hypot(x, z) > half + UNDERGROWTH_REACH) continue;
+      if (relief.river && riverDistance(relief.river, x, z) < relief.river.half + BANK) continue;
 
       const forest = forestNoise(x * 0.045, z * 0.045);
       const fringe = smoothstep(0.4, 0.5, forest) * (1 - smoothstep(0.54, 0.62, forest));
@@ -209,6 +219,47 @@ export function scatterUndergrowth(
         scale: 0.55 + 1.15 * size * size,
         rotation: hash2(ix, iz, 35) * Math.PI * 2,
         tint: hash2(ix, iz, 36),
+      });
+    }
+  }
+  if (relief.river) found.push(...scatterShore(relief.river, half + UNDERGROWTH_REACH, flatRadius, relief));
+  return found;
+}
+
+/** Pas du semis des rives, le long du courant. */
+const SHORE_SPACING = 0.3;
+
+/** Roseaux par touffes et galets au bord de l'eau, sur les deux rives — dans le village aussi. */
+function scatterShore(
+  river: River,
+  reach: number,
+  flatRadius: number,
+  relief: Relief,
+): Array<LandscapeInstance<UndergrowthKind>> {
+  const found: Array<LandscapeInstance<UndergrowthKind>> = [];
+  const steps = Math.ceil(reach / SHORE_SPACING);
+  for (const side of [-1, 1]) {
+    for (let i = -steps; i <= steps; i += 1) {
+      const along = (i + hash2(i, side, 41) - 0.5) * SHORE_SPACING;
+      const reeds = smoothstep(0.5, 0.66, thicketNoise(along * 0.5, side * 17));
+      const draw = hash2(i, side, 42);
+      const rock = draw > 0.95;
+      if (!rock && draw > 0.7 * reeds) continue;
+      const { across, slope } = riverCentre(river, along);
+      const out = river.half + (rock ? 0.02 : -0.14) + 0.3 * hash2(i, side, 43);
+      const over = across + side * out * Math.sqrt(1 + slope * slope);
+      const [x, z] = river.axis === 'x' ? [along, over] : [over, along];
+      const y = groundHeight(x, z, flatRadius, relief);
+      // Berge relevée ou creusée à la main : le bord de l'eau n'est plus là.
+      if (y < WATER_LEVEL - 0.12 || y > WATER_LEVEL + 0.25) continue;
+      found.push({
+        kind: rock ? 'rock' : 'grass',
+        x,
+        y,
+        z,
+        scale: rock ? 0.25 + 0.4 * hash2(i, side, 44) : 0.7 + 0.7 * hash2(i, side, 44),
+        rotation: hash2(i, side, 45) * Math.PI * 2,
+        tint: hash2(i, side, 46),
       });
     }
   }

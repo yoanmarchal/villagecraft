@@ -20,6 +20,7 @@ import { createWearUniforms, updateWearUniforms } from '../render/wearUniforms';
 import { injectStreetLight } from '../render/streetLight';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
+import { setRiverShader, updateRiverUniforms } from '../render/reliefUniforms';
 import { GrassTufts } from './GrassTufts';
 
 interface TerrainProps {
@@ -55,7 +56,8 @@ export function Terrain({
 }: TerrainProps) {
   // Étendue de la maille fine : ne dépend que de la taille de la grille, pas de la graine.
   const fine = Math.min(Math.ceil(reliefReach(relief)), reach - 1);
-  const mesh = useMemo(() => terrainMesh(reach, flatRadius, fine), [reach, flatRadius, fine]);
+  const { river } = relief;
+  const mesh = useMemo(() => terrainMesh(reach, flatRadius, fine, river), [reach, flatRadius, fine, river]);
   const geometry = mesh.geometry;
   const invalidate = useThree((state) => state.invalidate);
   // Avant la frame suivante : le sol change dans la même image que le village (voir VoxelScene).
@@ -70,6 +72,9 @@ export function Terrain({
     updateWearUniforms(wearUniforms, wear);
     invalidate();
   }, [wear, wearUniforms, invalidate]);
+  useLayoutEffect(() => {
+    updateRiverUniforms(wearUniforms, river);
+  }, [river, wearUniforms]);
   useEffect(() => () => wearUniforms.uWear.value.dispose(), [wearUniforms]);
 
   const [material] = useState(() => {
@@ -83,6 +88,7 @@ export function Terrain({
   });
   useEffect(() => () => material.dispose(), [material]);
   useLayoutEffect(() => setPainted(material, painted), [material, painted]);
+  useLayoutEffect(() => setRiverShader(material, river !== null), [material, river]);
 
   return (
     <>

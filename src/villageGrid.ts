@@ -1,7 +1,15 @@
 import { LARGE_GRID } from './config/gridConfig';
 import { BlockType, type CellCoordinate, type GridCell } from './types';
 import { createValueNoise, seededRandom } from './utils/noise';
-import { DEFAULT_TERRAIN, sculptTerrain, shiftTerrain, terrainSeed, type TerrainShape } from './terrainShape';
+import { riverCells, riverFor } from './render/river';
+import {
+  DEFAULT_TERRAIN,
+  sculptTerrain,
+  shiftTerrain,
+  terrainSeed,
+  withRiver,
+  type TerrainShape,
+} from './terrainShape';
 
 /** Taille (en cases) des "taches" du bruit : des îlots de ~3-4 cases. */
 const NOISE_CELL_SCALE = 3.5;
@@ -209,7 +217,9 @@ export class VillageGrid {
   public generateTerrain(gridSize: number = this.sizeX, seed: number = Math.floor(Math.random() * 2 ** 32)): void {
     this.clear();
     // Nouveau village, nouveau terrain : d'autres vallons, sans le modelage du précédent.
-    this.terrainShape = { seed: terrainSeed(seed), sculpt: [] };
+    // La rivière, elle, est un choix : elle reste, dans un autre lit.
+    this.terrainShape = withRiver({ seed: terrainSeed(seed), sculpt: [] }, this.terrainShape.river === true);
+    const wet = this.riverCells;
 
     const size = Math.max(1, Math.min(gridSize, this.sizeX, this.sizeZ));
     const random = seededRandom(seed);
@@ -232,7 +242,7 @@ export class VillageGrid {
     const lots: Array<{ x: number; z: number; density: number }> = [];
     for (let x = 0; x < size; x += 1) {
       for (let z = 0; z < size; z += 1) {
-        if (streetsX.has(x) || streetsZ.has(z)) continue;
+        if (streetsX.has(x) || streetsZ.has(z) || wet.has(`${x},${z}`)) continue;
         lots.push({ x, z, density: noise(x / NOISE_CELL_SCALE, z / NOISE_CELL_SCALE) });
       }
     }
@@ -260,7 +270,14 @@ export class VillageGrid {
       const heights = new Map<string, number>();
       for (const [x, y, z] of blocks) heights.set(`${x},${z}`, Math.max(heights.get(`${x},${z}`) ?? 0, y + 1));
       const free = (x: number, z: number) =>
-        x >= 0 && z >= 0 && x < size && z < size && !streetsX.has(x) && !streetsZ.has(z) && !heights.has(`${x},${z}`);
+        x >= 0 &&
+        z >= 0 &&
+        x < size &&
+        z < size &&
+        !wet.has(`${x},${z}`) &&
+        !streetsX.has(x) &&
+        !streetsZ.has(z) &&
+        !heights.has(`${x},${z}`);
       const sides = [
         [1, 0],
         [-1, 0],
@@ -304,7 +321,8 @@ export class VillageGrid {
     // Jamais de parcelle vide : une colonne au centre à défaut.
     if (blocks.length === 0) {
       const center = Math.floor(size / 2);
-      addColumn(center, center, Math.min(2, this.sizeY - 1));
+      const dry = (wet.has(`${center},${center}`) && lots[0]) || { x: center, z: center };
+      addColumn(dry.x, dry.z, Math.min(2, this.sizeY - 1));
     }
 
     this.importBlocks(blocks);
@@ -324,6 +342,19 @@ export class VillageGrid {
       offsetX === 0 && offsetZ === 0
         ? terrain
         : shiftTerrain(terrain, offsetX, offsetZ, Math.min(this.sizeX, this.sizeZ));
+  }
+
+  /** Cases ("x,z") prises par la rivière et ses berges ; vide sans rivière. */
+  public get riverCells(): ReadonlySet<string> {
+    const size = Math.max(this.sizeX, this.sizeZ);
+    return riverCells(riverFor(size, this.terrainShape), this.sizeX, this.sizeZ);
+  }
+
+  /** Ajoute ou retire la rivière ; son lit emporte ce qui y était bâti. */
+  public setRiver(river: boolean): void {
+    this.terrainShape = withRiver(this.terrainShape, river);
+    const wet = this.riverCells;
+    this.replaceBlocks(this.exportBlocks().filter(([x, , z]) => !wet.has(`${x},${z}`)));
   }
 
   /** Relève (`delta` > 0) ou creuse (`delta` < 0) le terrain à la case (x, z). Rend false si rien ne change. */
