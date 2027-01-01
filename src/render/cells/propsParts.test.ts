@@ -6,6 +6,7 @@ import { pickRenderSettings } from '../renderSettings';
 import { useControlStore } from '../../store/controlStore';
 import { PAVING_TOP, streetCells } from './pavingParts';
 import { propsParts } from './propsParts';
+import type { HeightFn } from './drape';
 import type { Part } from '../parts';
 
 const SETTINGS = pickRenderSettings(useControlStore.getState());
@@ -64,5 +65,40 @@ describe('propsParts', () => {
       expect(foot).toBeGreaterThan(PAVING_TOP - 0.02);
       expect(foot).toBeLessThan(PAVING_TOP + 0.05);
     }
+  });
+
+  it('couche le potager sur la pente : aucun pavé ne perce sa terre, ses piquets restent droits', () => {
+    const grid = new VillageGrid(10, 10, 10);
+    // Pente raide, un peu bombée.
+    const heightAt: HeightFn = (x, z) => 0.3 * x - 0.15 * z + 0.05 * x * x;
+    const props = propsParts(
+      makeCellLookup(grid.getOccupiedCells()),
+      { width: 10, depth: 10 },
+      SETTINGS,
+      () => heightAt,
+    );
+    const v = new THREE.Vector3();
+    let beds = 0;
+    for (const { parts } of props) {
+      const bed = parts.find((p) => p.color === '#6b5440');
+      if (!bed) continue;
+      beds += 1;
+      const position = bed.geo.getAttribute('position');
+      bed.geo.computeBoundingBox();
+      const middle = (bed.geo.boundingBox!.min.y + bed.geo.boundingBox!.max.y) / 2;
+      for (let i = 0; i < position.count; i += 1) {
+        const top = position.getY(i) > middle;
+        v.fromBufferAttribute(position, i).applyMatrix4(bed.matrix);
+        const above = v.y - heightAt(v.x, v.z);
+        if (top) expect(above).toBeGreaterThan(PAVING_TOP);
+        else expect(above).toBeLessThan(PAVING_TOP);
+      }
+      // Axe vertical des piquets : inchangé, à leur léger guingois près.
+      for (const p of parts.filter((q) => q.color === '#5a4230')) {
+        v.setFromMatrixColumn(p.matrix, 1).normalize();
+        expect(v.y).toBeGreaterThan(0.98);
+      }
+    }
+    expect(beds).toBeGreaterThan(0);
   });
 });
