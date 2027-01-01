@@ -7,11 +7,42 @@
  */
 
 import * as THREE from 'three';
+import { bend, PLACE_RADIUS, sectorsAt } from '../town';
 
 const BEND_STEP = 1 / 3;
 /** En deçà de cette largeur, la corde ne se voit pas : la pièce reste telle quelle. */
 const STRAIGHT_WIDTH = 0.52;
 const EPSILON = 1e-4;
+
+/** Dernière tranche courbée (les sommets d'une pièce se suivent dans la même), et le sin et cos de ses deux bords. */
+let sliceIndex = NaN;
+let sliceSectors = 0;
+let [sin0, cos0, sin1, cos1] = [0, 1, 0, 1];
+const RING_SECTORS = sectorsAt(0);
+
+/**
+ * `bend`, par tranches plates de `BEND_STEP` : entre deux plans de coupe, ce
+ * qui était aligné le reste. Courbé exactement, un sommet posé au milieu de
+ * l'arête d'un triangle voisin (le CSG des murs en laisse) s'en écartait, et
+ * un jour s'ouvrait. Sur la place, les tranches seraient trop larges : elle
+ * garde la courbe exacte.
+ */
+export function bendFlat(X: number, Z: number, sectors: number): ReturnType<typeof bend> {
+  if (sectors < RING_SECTORS) return bend(X, Z, sectors);
+  const index = Math.floor(X / BEND_STEP);
+  if (index !== sliceIndex || sectors !== sliceSectors) {
+    [, , sin0, cos0] = bend(index * BEND_STEP, 0, sectors);
+    [, , sin1, cos1] = bend((index + 1) * BEND_STEP, 0, sectors);
+    sliceIndex = index;
+    sliceSectors = sectors;
+  }
+  const t = X / BEND_STEP - index;
+  // À 0,1 % près de l'unité : invisible dans une normale sur 8 bits.
+  const sin = sin0 + (sin1 - sin0) * t;
+  const cos = cos0 + (cos1 - cos0) * t;
+  const r = PLACE_RADIUS + Z;
+  return [r * sin, r * cos, sin, cos];
+}
 
 /** Une géométrie partagée donne une seule découpe par orientation et position dans la case. */
 const cuts = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry>>();

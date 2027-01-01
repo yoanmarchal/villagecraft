@@ -61,7 +61,7 @@ import { createGround, type Ground } from './ground';
 import { isFlatRelief, reliefFor, type Relief } from './relief';
 import type { RenderSettings } from './renderSettings';
 import { bend, roundTown, sectorsAt } from '../town';
-import { cutForBend } from './bendGeometry';
+import { bendFlat, cutForBend } from './bendGeometry';
 import { bandBoxes } from '../walk/roundWorld';
 import { cellColliders } from '../walk/cellColliders';
 
@@ -480,7 +480,7 @@ function collectVillageParts(
     const toWorld = ([a, b, c]: Vec3): Vec3 => {
       const [px, py, pz] = [a + cellCenter.x, b + cellCenter.y, c + cellCenter.z];
       if (!sectors) return [px, py, pz];
-      const [wx, wz] = bend(px, pz, sectors);
+      const [wx, wz] = bendFlat(px, pz, sectors);
       return [wx, py, wz];
     };
     // Ville ronde : un chunk est une part de l'anneau, rue intérieure comprise (les rangs n'ont pas tous les mêmes secteurs).
@@ -848,7 +848,7 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
       v.fromBufferAttribute(posAttr, i).applyMatrix4(p.matrix);
       let sin = 0;
       let cos = 1;
-      if (p.sectors) [v.x, v.z, sin, cos] = bend(v.x, v.z, p.sectors);
+      if (p.sectors) [v.x, v.z, sin, cos] = bendFlat(v.x, v.z, p.sectors);
       positions[o] = v.x;
       positions[o + 1] = v.y;
       positions[o + 2] = v.z;
