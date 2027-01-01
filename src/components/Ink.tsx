@@ -5,8 +5,10 @@
  * géométrie, ni attribut de plus. La silhouette vient de la profondeur — la
  * profondeur brute est linéaire à l'écran sur un plan, donc sa dérivée seconde
  * est nulle sur un mur ou un sol vus en biais, et ne réagit qu'aux vrais bords.
- * Les arêtes entre deux faces viennent du canal alpha, où les matériaux peints
- * écrivent leur famille et leur orientation (`vcInkId`, toneGlsl.ts).
+ * Le canal alpha, où les matériaux peints écrivent leur numéro (`vcInkId`,
+ * toneGlsl.ts), adoucit les feuillages et donne un trait léger aux joints de
+ * pierre : un seul, dans le creux. Un trait à chaque changement de face
+ * doublait les joints, en gribouillis vu de biais.
  * L'étalonnage remet l'alpha à 1 (ColorGrade.tsx).
  */
 
@@ -27,11 +29,6 @@ const FRAGMENT_SHADER = `
   float inkNear(vec2 uv) {
     float raw = readDepth(uv);
     return (1.0 - raw * (uInkPlanes.y - uInkPlanes.x) / uInkPlanes.y) / uInkPlanes.x;
-  }
-
-  // Arête : au plus grand numéro de la tracer, pour un trait d'un seul côté.
-  float inkFace(float here, float there) {
-    return smoothstep(0.07, 0.13, here - there) * step(there, 0.93);
   }
 
   void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
@@ -58,20 +55,27 @@ const FRAGMENT_SHADER = `
     float leafy = step(0.16, id) * step(id, 0.42);
     // Un feuillage ne reçoit que sa silhouette : cerner chaque masse scintille quand la caméra tourne.
     float outline = smoothstep(mix(0.006, 0.11, leafy), mix(0.02, 0.32, leafy), bend);
-    float crease = max(
-      max(inkFace(id, texture2D(inputBuffer, uv - stepX).a), inkFace(id, texture2D(inputBuffer, uv + stepX).a)),
-      max(inkFace(id, texture2D(inputBuffer, uv - stepY).a), inkFace(id, texture2D(inputBuffer, uv + stepY).a))
-    ) * step(id, 0.93);
-
     float light = dot(inputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     float press = mix(0.7, 1.2, hand) * mix(1.1, 0.8, smoothstep(0.1, 0.6, light));
     // Au loin, une feuille fait un pixel : son trait clignoterait à chaque image d'une orbite.
     float leafInk = mix(0.7, 0.0, smoothstep(10.0, 28.0, distanceHere));
-    // Les arêtes s'effacent avant les silhouettes, tout s'efface dans l'air du lointain.
-    float ink = max(
-      outline * (1.0 - smoothstep(45.0, 120.0, distanceHere)) * mix(1.0, leafInk, leafy),
-      crease * 0.75 * (1.0 - smoothstep(7.0, 20.0, distanceHere))
+    // Joint entre deux pierres : un seul trait léger, là où le pixel change de face alors que ses deux côtés
+    // regardent du même côté. Un trait à chaque changement de face doublerait le joint.
+    vec2 jointX = stepX * 2.0;
+    vec2 jointY = stepY * 2.0;
+    vec4 sides = vec4(
+      texture2D(inputBuffer, uv - jointX).a,
+      texture2D(inputBuffer, uv + jointX).a,
+      texture2D(inputBuffer, uv - jointY).a,
+      texture2D(inputBuffer, uv + jointY).a
     );
+    vec4 apart = smoothstep(0.03, 0.1, abs(sides - id)) * step(0.42, sides) * step(sides, vec4(0.93));
+    vec2 alike = 1.0 - smoothstep(0.02, 0.06, abs(sides.xz - sides.yw));
+    float joint = max(min(apart.x, apart.y) * alike.x, min(apart.z, apart.w) * alike.y);
+    joint *= step(0.42, id) * step(id, 0.93) * 0.55 * (1.0 - smoothstep(5.0, 15.0, distanceHere));
+    // Tout s'efface dans l'air du lointain.
+    float ink = outline * (1.0 - smoothstep(45.0, 120.0, distanceHere)) * mix(1.0, leafInk, leafy);
+    ink = max(ink, joint);
     ink = clamp(ink * press, 0.0, 1.0) * 0.8 * step(1.0 / uInkPlanes.y * 1.5, here);
 
     // Prend la teinte de ce qu'elle borde ; la nuit, elle reste plus sombre que lui.
