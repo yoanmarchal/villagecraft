@@ -39,6 +39,20 @@ describe('encodeVillage / decodeVillage', () => {
     expect(atob(code.replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0)).toBe(2);
   });
 
+  it('garde une ville ronde, avec ou sans rivière, et refuse un bloc dans une rue', () => {
+    const blocks: SavedVillage['blocks'] = [
+      [40, 0, 4],
+      [0, 0, 0],
+    ];
+    const sculpt: Array<[number, number, number]> = [[30, 3, -2]];
+    for (const river of [{}, { river: true as const }]) {
+      const village: SavedVillage = { gridSize: 15, rings: 2, blocks, terrain: { seed: 7, sculpt, ...river } };
+      expect(decodeVillage(encodeVillage(village))).toEqual(village);
+    }
+    expect(decodeVillage(encodeVillage({ gridSize: 15, rings: 2, blocks: [[0, 0, 2]] }))).toBeNull();
+    expect(decodeVillage(encodeVillage({ gridSize: 15, rings: 9, blocks: [] }))).toBeNull();
+  });
+
   it('gère un village vide', () => {
     expect(decodeVillage(encodeVillage({ gridSize: 3, blocks: [] }))).toEqual({
       gridSize: 3,

@@ -10,7 +10,8 @@ import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
 import { boxGeo, cylinderGeo } from '../geometryCache';
 import { part, xform, type Part } from '../parts';
 import { riverCentre, WATER_LEVEL, type River } from '../river';
-import { bridgeCell, type BridgeSite } from './bridgeParts';
+import type { RoundTown } from '../../town';
+import { bridgeCell, riverPoint, townGround, type BridgeSite, type TownBridge } from './bridgeParts';
 import type { PavedExtent } from './pavingParts';
 
 /** Amarre : rangée de la grille et rive (−1 ou 1, en travers du courant). */
@@ -58,6 +59,41 @@ export function mooringSite(
     }
   }
   return best && { line: best.line, side: best.side, bank: best.bank };
+}
+
+/** Amarre d'une ville ronde : position le long du courant, rive, et case au pied du ponton ("x,z"). */
+export interface TownMooring {
+  along: number;
+  side: -1 | 1;
+  foot: string;
+}
+
+/** La même amarre dans une ville ronde, dont les cases ne s'alignent pas sur le courant. */
+export function townMooring(
+  lookup: CellLookup,
+  town: RoundTown,
+  wet: ReadonlySet<string>,
+  river: River,
+  bridges: readonly TownBridge[],
+): TownMooring | null {
+  let best: (TownMooring & { score: number }) | null = null;
+  for (let along = -Math.floor(town.radius); along <= town.radius; along += 0.5) {
+    if (bridges.some((bridge) => Math.abs(bridge.fixed - along) <= CLEAR + 0.5)) continue;
+    const { across } = riverCentre(river, along);
+    for (const side of [-1, 1] as const) {
+      const groundAt = (shift: number, distance: number) =>
+        townGround(lookup, town, wet, riverPoint(river, along + shift, across + side * distance));
+      // L'eau où flotte la barque, puis la rive jusqu'aux premiers pavés.
+      if ([-0.9, 0, 0.9].some((shift) => groundAt(shift, 0) !== 'wet')) continue;
+      let bank = 0;
+      while (groundAt(0, bank) === 'wet') bank += 0.1;
+      if (groundAt(0, bank) !== 'free' || [-0.35, 0.35].some((shift) => groundAt(shift, bank) === 'blocked')) continue;
+      const { x, z } = town.cellAt(...riverPoint(river, along, across + side * (bank + 0.1)));
+      const score = Math.abs(along) + (side < 0 ? 0.25 : 0);
+      if (!best || score < best.score) best = { along, side, foot: `${x},${z}`, score };
+    }
+  }
+  return best && { along: best.along, side: best.side, foot: best.foot };
 }
 
 /** Ponton : u va de la rive (0) vers l'eau (`length`), z en largeur. */
@@ -178,7 +214,19 @@ export function mooringParts(
   const span = alongX ? extent.depth : extent.width;
   const [x, z] = bridgeCell(river, site.line, Math.floor(span / 2));
   const origin = toWorld(x, z);
-  const along = alongX ? origin[0] : origin[1];
+  const moored = mooringAt({ along: alongX ? origin[0] : origin[1], side: site.side }, river, origin, heightAt);
+  return moored && { x, z, ...moored };
+}
+
+/** L'amarre à l'abscisse `along` du courant : pièces en repère monde centré sur `origin`, volumes de marche (monde). */
+export function mooringAt(
+  site: Pick<TownMooring, 'along' | 'side'>,
+  river: River,
+  origin: readonly [number, number],
+  heightAt: (worldX: number, worldZ: number) => number,
+): { parts: Part[]; colliders: number[] } | null {
+  const alongX = river.axis === 'x';
+  const { along } = site;
   const { slope } = riverCentre(river, along);
   const stretch = Math.sqrt(1 + slope * slope);
   /** Point monde à `distance` de la ligne médiane, du côté de la rive, décalé de `shift` le long du courant. */
@@ -220,8 +268,6 @@ export function mooringParts(
   const gunwale = WATER_LEVEL + BOAT.depth * 0.65;
   const [long, wide] = [BOAT.length / 2, BOAT.beam / 2];
   return {
-    x,
-    z,
     parts: [...jetty, ...boat],
     colliders: [
       ...box(start, end, JETTY_TOP - 0.1, JETTY_TOP, alongX ? [JETTY_W / 2, 0] : [0, JETTY_W / 2]),

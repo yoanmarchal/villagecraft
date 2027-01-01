@@ -5,14 +5,20 @@
  */
 
 import { parseTerrain, type TerrainShape } from '../terrainShape';
+import { roundTown } from '../town';
+import type { VillageGrid } from '../villageGrid';
 
-const STORAGE_KEY = 'villagecraft-village';
+/** La ville carrée et la ronde ont chacune leur sauvegarde : passer de l'une à l'autre ne perd rien. */
+const storageKey = (round: boolean) => (round ? 'villagecraft-village-round' : 'villagecraft-village');
 const VERSION = 1;
 
 export type SavedBlock = [number, number, number];
 
 export interface SavedVillage {
+  /** Côté de la grille ; ville ronde : son diamètre. */
   gridSize: number;
+  /** Ville ronde (town.ts) : nombre d'anneaux. Absent : ville carrée. */
+  rings?: number;
   blocks: SavedBlock[];
   /** Forme du terrain ; absente des sauvegardes d'avant le relief aléatoire (terrain d'origine). */
   terrain?: TerrainShape;
@@ -38,22 +44,35 @@ export function dropFloatingBlocks(blocks: SavedBlock[]): SavedBlock[] {
   });
 }
 
-export function loadVillage(): SavedVillage | null {
+/** Le village de `grid`, tel qu'on le sauvegarde et le partage. */
+export function villageOf(grid: VillageGrid): SavedVillage {
+  const { rings, extent, terrain } = grid;
+  return { gridSize: extent, ...(rings > 0 && { rings }), blocks: grid.exportBlocks(), terrain };
+}
+
+/** Cases d'une ville ronde : bornes larges, celles hors des anneaux sont omises à l'import. */
+export const ROUND_SLOTS = 64;
+
+export function loadVillage(round = false): SavedVillage | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey(round));
     if (!raw) return null;
     const data = JSON.parse(raw) as {
       version?: unknown;
       gridSize?: unknown;
+      rings?: unknown;
       blocks?: unknown;
       terrain?: unknown;
     } | null;
     if (data?.version !== VERSION || typeof data.gridSize !== 'number' || !Number.isInteger(data.gridSize)) return null;
     if (!Array.isArray(data.blocks)) return null;
+    const town = typeof data.rings === 'number' ? roundTown(data.rings) : null;
+    if (round !== (town !== null)) return null;
     return {
       gridSize: data.gridSize,
+      ...(town && { rings: town.rings }),
       blocks: dropFloatingBlocks(data.blocks.filter(isSavedBlock)),
-      terrain: parseTerrain(data.terrain, data.gridSize),
+      terrain: parseTerrain(data.terrain, town ? ROUND_SLOTS : data.gridSize),
     };
   } catch {
     return null;
@@ -62,7 +81,7 @@ export function loadVillage(): SavedVillage | null {
 
 export function saveVillage(village: SavedVillage): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, ...village }));
+    localStorage.setItem(storageKey(Boolean(village.rings)), JSON.stringify({ version: VERSION, ...village }));
   } catch {
     // Stockage indisponible (navigation privée, quota…) : le village reste en mémoire.
   }

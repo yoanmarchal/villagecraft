@@ -18,7 +18,7 @@ import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type { CellFace, CornerRadii, HollowShape } from '../utils/cellUtils';
 import { FACE_ROTATION_Y, getRoundedRectContourPoints } from '../utils/cellUtils';
-import type { Polygon } from '../utils/polygon';
+import { pointInPolygon, type Point, type Polygon } from '../utils/polygon';
 import { meters } from '../config/scale';
 
 /**
@@ -543,6 +543,28 @@ export function hollowKey(radii: CornerRadii, { sides, pillars }: HollowShape, h
 }
 
 /**
+ * `hole`, coins rabattus là où ils dépassent de `section` : une trémie longe
+ * les murs à 3 mm près, et son coin carré sortait de l'angle arrondi de la
+ * pièce. La triangulation bouchait alors tout le trou, selon son orientation.
+ */
+function holeWithin(hole: Polygon, section: Polygon): Polygon {
+  return hole.flatMap((corner, i) => {
+    if (pointInPolygon(corner, section)) return [corner];
+    const toward = ([x, z]: Point, cut: number): Point => {
+      const [dx, dz] = [x - corner[0], z - corner[1]];
+      const ratio = Math.min(0.5, cut / Math.hypot(dx, dz));
+      return [corner[0] + dx * ratio, corner[1] + dz * ratio];
+    };
+    const [before, after] = [hole[(i + hole.length - 1) % hole.length], hole[(i + 1) % hole.length]];
+    for (let cut = 0.01; cut < 0.5; cut += 0.01) {
+      const ends = [toward(before, cut), toward(after, cut)];
+      if (ends.every((end) => pointInPolygon(end, section))) return ends;
+    }
+    return [corner];
+  });
+}
+
+/**
  * Nappe horizontale épousant l'intérieur d'une coque creuse (contour arrondi
  * des tours, piliers d'angle compris), arrêtée pile au bord de la cellule
  * côté `open` pour se raccorder sans chevauchement à celle du voisin.
@@ -556,7 +578,8 @@ export function hollowSheetGeo(
   hole?: Polygon,
 ): THREE.BufferGeometry {
   return getGeo(`sheet|${hollowKey(radii, shape, hole)}|${r3(thickness)}`, () => {
-    const geo = verticalPrism(innerSectionXZ(shape, radii, 0.5), 0, thickness, hole ? [hole] : []);
+    const section = innerSectionXZ(shape, radii, 0.5);
+    const geo = verticalPrism(section, 0, thickness, hole ? [holeWithin(hole, section)] : []);
     geo.computeVertexNormals();
     return geo;
   });

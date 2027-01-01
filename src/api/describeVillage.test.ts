@@ -29,4 +29,15 @@ describe('describeVillage', () => {
     expect(village.arches).toBeGreaterThan(0);
     expect(village.text).toContain(' 2 . 3 ^ 3 . .');
   });
+
+  it('décrit une ville ronde : une maison à cheval sur la couture est un seul bâtiment', () => {
+    const grid = VillageGrid.round(2, 10);
+    for (const x of [21, 0]) for (let y = 0; y < 3; y += 1) grid.addBlock(x, y, 0);
+    const { rings, buildings, heights, text } = describeVillage(grid);
+    expect(rings).toBe(2);
+    expect(buildings).toHaveLength(1);
+    expect(buildings[0]).toMatchObject({ columns: 2, towers: 0 });
+    expect(heights.map((row) => row.length)).toEqual([22, 22, 31, 41, 41]);
+    expect(text).toContain('Round town, 2 ring(s)');
+  });
 });

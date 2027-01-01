@@ -22,6 +22,7 @@
 
 import { RIVER_BED, RIVER_GLSL, riverFor, riverHeight, type River } from './river';
 import { DEFAULT_TERRAIN, type SculptEntry, type TerrainShape } from '../terrainShape';
+import { roundTown, type RoundTown } from '../town';
 import { seededRandom } from '../utils/noise';
 
 /** Une ondulation : amplitude (unités), vecteur d'onde (rad / unité) et phase (rad). */
@@ -108,7 +109,7 @@ function bspline(t: number): number {
   return 0;
 }
 
-function bakeSculpt(gridSize: number, sculpt: readonly SculptEntry[]): SculptField | null {
+function bakeSculpt(gridSize: number, sculpt: readonly SculptEntry[], town: RoundTown | null): SculptField | null {
   if (sculpt.length === 0) return null;
   const half = gridSize / 2 + SCULPT_MARGIN;
   const n = Math.round(2 * half * SCULPT_RESOLUTION) + 1;
@@ -116,8 +117,9 @@ function bakeSculpt(gridSize: number, sculpt: readonly SculptEntry[]): SculptFie
   const reach = 2 * SCULPT_RESOLUTION;
   for (const [x, z, steps] of sculpt) {
     // Centre de la case, en nœuds du treillis.
-    const cx = (x + 0.5 + SCULPT_MARGIN) * SCULPT_RESOLUTION;
-    const cz = (z + 0.5 + SCULPT_MARGIN) * SCULPT_RESOLUTION;
+    const [wx, wz] = town ? town.point(x, z) : [x + 0.5 - gridSize / 2, z + 0.5 - gridSize / 2];
+    const cx = (wx + half) * SCULPT_RESOLUTION;
+    const cz = (wz + half) * SCULPT_RESOLUTION;
     for (let j = Math.max(0, Math.ceil(cz - reach)); j <= Math.min(n - 1, Math.floor(cz + reach)); j += 1) {
       const wz = bspline((j - cz) / SCULPT_RESOLUTION);
       for (let i = Math.max(0, Math.ceil(cx - reach)); i <= Math.min(n - 1, Math.floor(cx + reach)); i += 1) {
@@ -149,9 +151,16 @@ function sculptHeight(field: SculptField, x: number, z: number): number {
  * Relief d'une grille de côté `gridSize` : ondulations entières sur toute la
  * grille et ses abords immédiats, plus le modelage de `shape`.
  */
-export function reliefFor(gridSize: number, amplitude: number, shape: TerrainShape = DEFAULT_TERRAIN): Relief {
-  const sculpt = bakeSculpt(gridSize, shape.sculpt);
-  const river = riverFor(gridSize, shape);
+export function reliefFor(
+  gridSize: number,
+  amplitude: number,
+  shape: TerrainShape = DEFAULT_TERRAIN,
+  /** Ville ronde de ce nombre d'anneaux (`gridSize` : son diamètre). */
+  rings = 0,
+): Relief {
+  const town = roundTown(rings);
+  const sculpt = bakeSculpt(gridSize, shape.sculpt, town);
+  const river = riverFor(gridSize, shape, town);
   if (!(amplitude > 0) && !sculpt && !river) return FLAT_RELIEF;
   const inner = (gridSize / 2) * Math.SQRT2 + 2;
   return {

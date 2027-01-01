@@ -18,7 +18,9 @@ import { GRID_HEIGHT } from '../src/config/gridConfig';
 
 /** `PERF_RIVER=1` : villages traversés par une rivière. */
 const RIVER = process.env.PERF_RIVER === '1';
-const SIZES = (process.env.PERF_SIZES ?? '12,16,20,24').split(',').map(Number);
+/** `PERF_RINGS=2,3` : villes rondes de ce nombre d'anneaux, au lieu des tailles. */
+const ROUND = process.env.PERF_RINGS !== undefined;
+const SIZES = (process.env.PERF_RINGS ?? process.env.PERF_SIZES ?? '12,16,20,24').split(',').map(Number);
 const SEEDS = [1, 2, 3];
 const RUNS = 3;
 
@@ -49,11 +51,13 @@ it('village build cost by grid size', () => {
     let meshes = 0;
     let remerged = 0;
     for (const seed of SEEDS) {
-      const grid = new VillageGrid(size, GRID_HEIGHT, size);
+      const grid = ROUND ? VillageGrid.round(size, GRID_HEIGHT) : new VillageGrid(size, GRID_HEIGHT, size);
       if (RIVER) grid.setRiver(true);
       grid.generateTerrain(size, seed);
       const toWorld = (x: number, y: number, z: number) => grid.toWorldPosition(x, y, z);
-      const ground = { width: size, depth: size, relief: RIVER ? reliefFor(size, 1, grid.terrain) : 1 };
+      const { extent, rings } = grid;
+      const relief = RIVER ? reliefFor(extent, 1, grid.terrain, rings) : 1;
+      const ground = { width: extent, depth: extent, rings, relief };
       // Chauffe le cache de géométries (CSG des coques, etc.).
       buildVillage(grid.getOccupiedCells(), toWorld, settings, ground);
 
@@ -69,7 +73,7 @@ it('village build cost by grid size', () => {
       vertices += chunks.reduce((s, g) => s + verticesOf(g.geometry), 0);
       bytes += chunks.reduce((s, g) => s + bytesOf(g.geometry), 0);
       const before = new Map(chunks.map((g) => [g.key, g.geometry]));
-      const column = grid.getOccupiedCells().find((c) => c.y === 0 && Math.abs(c.x - size / 2) < 2)!;
+      const column = grid.getOccupiedCells().find((c) => c.y === 0 && Math.abs(c.x - grid.width / 2) < 2)!;
       grid.addBlockInColumn(column.x, column.z);
       const t0 = performance.now();
       const after = cache.build(grid.getOccupiedCells(), toWorld, settings, ground);
@@ -78,7 +82,7 @@ it('village build cost by grid size', () => {
       remerged += after.filter((g) => before.get(g.key) !== g.geometry).length;
     }
     rows.push({
-      grid: `${size}×${size}`,
+      grid: ROUND ? `${size} anneaux` : `${size}×${size}`,
       'k sommets': Math.round(vertices / SEEDS.length / 1000),
       'Mo GPU': +(bytes / SEEDS.length / 2 ** 20).toFixed(1),
       meshes: Math.round(meshes / SEEDS.length),

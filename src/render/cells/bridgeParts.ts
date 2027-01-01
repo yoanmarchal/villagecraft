@@ -10,6 +10,7 @@
 
 import { varyColorBrightness } from '../../colorPalettes';
 import { meters } from '../../config/scale';
+import type { RoundTown } from '../../town';
 import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
 import type { Polygon } from '../../utils/polygon';
 import { boxGeo, prismGeo, stoneBlockGeo } from '../geometryCache';
@@ -81,6 +82,82 @@ export function bridgeSites(lookup: CellLookup, { width, depth, wet }: PavedExte
   const chosen: BridgeSite[] = [];
   for (const { line, from, to } of candidates) {
     if (chosen.every((other) => Math.abs(other.line - line) >= SPACING)) chosen.push({ line, from, to });
+    if (chosen.length === 2) break;
+  }
+  return chosen;
+}
+
+/** Emprise d'un pont dans le monde : `fixed` le long du courant, de `start` à `end` en travers. */
+interface BridgeSpan {
+  fixed: number;
+  start: number;
+  end: number;
+  seed: number;
+}
+
+/** Pont d'une ville ronde (town.ts), droit au milieu des anneaux ; `heads` : ses deux têtes ("x,z"). */
+export interface TownBridge extends BridgeSpan {
+  heads: [string, string];
+}
+
+/** Largeur dégagée de part et d'autre de l'axe, et au-delà des têtes. */
+const TOWN_CLEARANCE = WIDTH / 2 + 0.25;
+const TOWN_LANDING = 0.5;
+const TOWN_LENGTH_MAX = 5;
+
+/** Point du monde à `along` le long du courant et `across` en travers. */
+export const riverPoint = (river: River, along: number, across: number): [x: number, z: number] =>
+  river.axis === 'x' ? [along, across] : [across, along];
+
+/** Ce qu'il y a sous un point d'une ville ronde : de l'eau ou sa berge, de quoi passer, ou rien de tel. */
+export function townGround(
+  lookup: CellLookup,
+  town: RoundTown,
+  wet: ReadonlySet<string>,
+  point: [x: number, z: number],
+): 'wet' | 'free' | 'blocked' {
+  const { x, z } = town.cellAt(...point);
+  if (!town.has(z) || hasOccupiedCell(lookup, x, 0, z) || hasOccupiedCell(lookup, x, 1, z)) return 'blocked';
+  return wet.has(`${x},${z}`) ? 'wet' : 'free';
+}
+
+/**
+ * Les mêmes ponts dans une ville ronde : ses cases ne s'alignent pas sur le
+ * courant, on cherche donc dans le monde, tous les demi-pas, un passage libre
+ * d'une rive pavée à l'autre.
+ */
+export function townBridges(lookup: CellLookup, town: RoundTown, wet: ReadonlySet<string>, river: River): TownBridge[] {
+  const STEP = 0.1;
+  const groundAt = (along: number, across: number) => {
+    const found = [-1, 0, 1].map((side) =>
+      townGround(lookup, town, wet, riverPoint(river, along + side * TOWN_CLEARANCE, across)),
+    );
+    return found.includes('blocked') ? 'blocked' : found.includes('wet') ? 'wet' : 'free';
+  };
+  const candidates: Array<TownBridge & { score: number }> = [];
+  for (let fixed = -Math.floor(town.radius); fixed <= town.radius; fixed += 0.5) {
+    const middle = riverCentre(river, fixed).across;
+    const ends = [-1, 1].map((side) => {
+      let head = middle;
+      while (groundAt(fixed, head) === 'wet') head += side * STEP;
+      let free = 0;
+      while (free < 4 && groundAt(fixed, head + side * free) === 'free') free += STEP;
+      return { head, free };
+    });
+    const [before, after] = ends;
+    if (Math.min(before.free, after.free) < TOWN_LANDING || after.head - before.head > TOWN_LENGTH_MAX) continue;
+    const [start, end] = [before.head - OVERLAP, after.head + OVERLAP];
+    const heads = [start, end].map((across) => {
+      const { x, z } = town.cellAt(...riverPoint(river, fixed, across));
+      return `${x},${z}`;
+    }) as [string, string];
+    const score = before.free + after.free - (end - start) - 0.3 * Math.abs(fixed);
+    candidates.push({ fixed, start, end, heads, seed: Math.round(fixed * 2) * 31, score });
+  }
+  candidates.sort((a, b) => b.score - a.score || a.fixed - b.fixed);
+  const chosen: TownBridge[] = [];
+  for (const { score: _, ...bridge } of candidates) {
+    if (chosen.every((other) => Math.abs(other.fixed - bridge.fixed) >= SPACING)) chosen.push(bridge);
     if (chosen.length === 2) break;
   }
   return chosen;
@@ -286,27 +363,43 @@ export function bridgeParts(
     const [first, last] = [bridgeCell(river, line, from), bridgeCell(river, line, to)].map((c) => toWorld(...c));
     const start = (alongZ ? first[1] : first[0]) + 0.5 - OVERLAP;
     const end = (alongZ ? last[1] : last[0]) - 0.5 + OVERLAP;
-    const middle = (start + end) / 2;
     const fixed = alongZ ? first[0] : first[1];
-    const groundAt = (across: number) => (alongZ ? heightAt(fixed, across) : heightAt(across, fixed)) + PAVING_TOP;
-    const centre = riverCentre(river, fixed);
-    const half = Math.min((river.half + 0.16) * Math.sqrt(1 + centre.slope ** 2), (end - start) / 2 - 0.25);
-    const reach = (end - start) / 2 - 0.2 - half;
-    const archU = Math.min(reach, Math.max(-reach, centre.across - middle));
-    const profile = profileOf(end - start, groundAt(start), groundAt(end), archU, half);
-
-    const parts = bridgeStones(profile, wallColor, line * 31 + from);
-    // u suit +x, ou +z après un quart de tour.
-    const place = xform(
-      alongZ ? [fixed - origin[0], 0, middle - origin[1]] : [middle - origin[0], 0, fixed - origin[1]],
-      [0, alongZ ? -Math.PI / 2 : 0, 0],
-    );
-    for (const p of parts) p.matrix.premultiply(place);
-    const colliders = bridgeBoxes(profile).flatMap(([u0, y0, s0, u1, y1, s1]) =>
-      alongZ
-        ? [fixed + s0, y0, middle + u0, fixed + s1, y1, middle + u1]
-        : [middle + u0, y0, fixed + s0, middle + u1, y1, fixed + s1],
-    );
-    return { x, z, parts, colliders };
+    return {
+      x,
+      z,
+      ...bridgeBetween({ fixed, start, end, seed: line * 31 + from }, river, origin, heightAt, wallColor),
+    };
   });
+}
+
+/** Un pont : pièces en repère monde centré sur `origin`, et volumes de marche (monde). */
+export function bridgeBetween(
+  { fixed, start, end, seed }: BridgeSpan,
+  river: River,
+  origin: readonly [number, number],
+  heightAt: (worldX: number, worldZ: number) => number,
+  wallColor: string,
+): { parts: Part[]; colliders: number[] } {
+  const alongZ = river.axis === 'x';
+  const middle = (start + end) / 2;
+  const groundAt = (across: number) => (alongZ ? heightAt(fixed, across) : heightAt(across, fixed)) + PAVING_TOP;
+  const centre = riverCentre(river, fixed);
+  const half = Math.min((river.half + 0.16) * Math.sqrt(1 + centre.slope ** 2), (end - start) / 2 - 0.25);
+  const reach = (end - start) / 2 - 0.2 - half;
+  const archU = Math.min(reach, Math.max(-reach, centre.across - middle));
+  const profile = profileOf(end - start, groundAt(start), groundAt(end), archU, half);
+
+  const parts = bridgeStones(profile, wallColor, seed);
+  // u suit +x, ou +z après un quart de tour.
+  const place = xform(
+    alongZ ? [fixed - origin[0], 0, middle - origin[1]] : [middle - origin[0], 0, fixed - origin[1]],
+    [0, alongZ ? -Math.PI / 2 : 0, 0],
+  );
+  for (const p of parts) p.matrix.premultiply(place);
+  const colliders = bridgeBoxes(profile).flatMap(([u0, y0, s0, u1, y1, s1]) =>
+    alongZ
+      ? [fixed + s0, y0, middle + u0, fixed + s1, y1, middle + u1]
+      : [middle + u0, y0, fixed + s0, middle + u1, y1, fixed + s1],
+  );
+  return { parts, colliders };
 }

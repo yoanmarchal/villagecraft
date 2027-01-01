@@ -26,6 +26,18 @@ export interface WalkWorld {
   solidsIn: (minX: number, minZ: number, maxX: number, maxZ: number) => Aabb[];
   /** Distance horizontale maximale au centre de la scène (bord du paysage). */
   reach: number;
+  /** Ville ronde : repère droit de l'anneau où se trouve (x, z) — les collisions s'y calculent ; null : en monde. */
+  chartAt?: (x: number, z: number) => WalkChart | null;
+}
+
+/** Repère droit d'un anneau de ville ronde (roundWorld.ts). */
+export interface WalkChart {
+  world: WalkWorld;
+  toLocal: (x: number, z: number) => [x: number, z: number];
+  toWorld: (localX: number, localZ: number) => [x: number, z: number];
+  /** Vecteur horizontal, au point où le repère a été pris. */
+  turn: (vx: number, vz: number) => [x: number, z: number];
+  turnBack: (localX: number, localZ: number) => [x: number, z: number];
 }
 
 /** Côté des cases de l'index spatial (unités monde). */

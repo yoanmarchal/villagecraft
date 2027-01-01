@@ -7,6 +7,7 @@
  * (`GRASS_ALBEDO`), qui en brouille le bord avec son bruit.
  */
 
+import type { RoundTown } from '../town';
 import { createValueNoise } from '../utils/noise';
 import { groundHeight, hash2 } from './landscape';
 import type { Relief } from './relief';
@@ -81,6 +82,32 @@ export function wearMap(
   return { data, width, depth };
 }
 
+/** La même carte autour d'une ville ronde : une couronne usée, et un sentier au bout de chaque rue en rayon. */
+export function roundWearMap(
+  builtAt: (x: number, z: number) => boolean,
+  town: RoundTown,
+  wet: ReadonlySet<string> = new Set(),
+): WearMap {
+  const width = town.extent + 2 * WEAR_MARGIN;
+  const data = new Uint8Array(width * width);
+  const texel = (x: number, z: number) => Math.floor(z + width / 2) * width + Math.floor(x + width / 2);
+  const raise = (i: number, wear: number) => (data[i] = Math.max(data[i], Math.round(255 * wear)));
+  for (let j = 0; j < width; j += 1)
+    for (let i = 0; i < width; i += 1)
+      if (Math.hypot(i + 0.5 - width / 2, j + 0.5 - width / 2) < town.radius + 1) raise(j * width + i, WEAR_EDGE);
+  const last = town.rows - 1;
+  for (const [x, z] of town.columns()) {
+    if (z !== last || builtAt(x, z) || ![-1, 1].some((dx) => builtAt(town.wrap(x + dx, z), z))) continue;
+    for (let step = 0; step <= PATH_LENGTH; step += 0.5)
+      raise(texel(...town.point(x, z, 0, step)), WEAR_PATH * (1 - step / (PATH_LENGTH + 1)));
+  }
+  for (const key of wet) {
+    const [x, z] = key.split(',').map(Number);
+    data[texel(...town.point(x, z))] = 0;
+  }
+  return { data, width, depth: width };
+}
+
 /** Une touffe : pied (monde), échelle et orientation. */
 export interface Tuft {
   x: number;
@@ -97,22 +124,33 @@ const TUFT_SPACING = 0.3;
 /** Les touffes poussent par plaques : semées au hasard, elles se lisaient comme des points. */
 const clumpNoise = createValueNoise(52361);
 
-export function scatterTufts(gridWidth: number, gridDepth: number, flatRadius: number, relief: Relief): Tuft[] {
+export function scatterTufts(
+  gridWidth: number,
+  gridDepth: number,
+  flatRadius: number,
+  relief: Relief,
+  town: RoundTown | null = null,
+): Tuft[] {
   const tufts: Tuft[] = [];
   const halfX = gridWidth / 2;
   const halfZ = gridDepth / 2;
   const { river } = relief;
-  const wet = riverCells(river, gridWidth, gridDepth);
+  const wet = riverCells(river, gridWidth, gridDepth, town);
+  const cellAt = (x: number, z: number) =>
+    town ? town.cellAt(x, z) : { x: Math.floor(x + halfX), z: Math.floor(z + halfZ) };
   const nx = Math.ceil((halfX + TUFT_RING) / TUFT_SPACING);
   const nz = Math.ceil((halfZ + TUFT_RING) / TUFT_SPACING);
   for (let iz = -nz; iz <= nz; iz += 1) {
     for (let ix = -nx; ix <= nx; ix += 1) {
       const x = (ix + hash2(ix, iz, 21) - 0.5) * TUFT_SPACING;
       const z = (iz + hash2(ix, iz, 22) - 0.5) * TUFT_SPACING;
-      const edge = Math.max(Math.abs(x) - halfX, Math.abs(z) - halfZ);
+      const edge = town ? Math.hypot(x, z) - town.radius : Math.max(Math.abs(x) - halfX, Math.abs(z) - halfZ);
       if (edge > TUFT_RING) continue;
       // Dans la grille, l'herbe ne pousse que sur les berges.
-      if (edge < 0.06 && !wet.has(`${Math.floor(x + halfX)},${Math.floor(z + halfZ)}`)) continue;
+      if (edge < 0.06) {
+        const cell = cellAt(x, z);
+        if (!wet.has(`${cell.x},${cell.z}`)) continue;
+      }
       // Plus clairsemées en s'éloignant : la couronne n'a pas de bord visible.
       const clump = Math.max(0, clumpNoise(x * 0.9, z * 0.9) - 0.42) * 3.5;
       if (hash2(ix, iz, 23) > clump * (1 - Math.max(0, edge) / TUFT_RING)) continue;

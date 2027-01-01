@@ -20,10 +20,11 @@ import type { CellLookup } from '../../utils/cellUtils';
 import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
-import { isYardCell, PAVING_TOP, streetCells, type PavedExtent } from './pavingParts';
+import { isYardCell, PAVING_TOP, streetCells, townColumns, type PavedExtent } from './pavingParts';
 import { slopeAt, type HeightFn } from './drape';
 import { clothesLine } from './laundryParts';
 import { HUMAN_SCALE } from '../../config/scale';
+import { PLACE_RADIUS, PLACE_ROWS } from '../../town';
 
 /** Part des cases de cour qui reçoivent un objet. */
 const PROP_DENSITY = 0.34;
@@ -474,6 +475,26 @@ function wellCells(yards: Set<string>, streets: Set<string>, width: number, dept
   return wells;
 }
 
+/** Puits de la place d'une ville ronde, sur son socle rond, centré sur l'origine et posé sur y = 0. */
+export function placeWell(settings: RenderSettings): Part[] {
+  const stone = varyColorBrightness(settings.wallBaseColor, -0.2);
+  const steps = [
+    [PLACE_RADIUS - PLACE_ROWS + 0.02, 0.06],
+    [PLACE_RADIUS - PLACE_ROWS - 0.1, 0.1],
+  ].map(([radius, height], i) =>
+    part(
+      cylinderGeo(radius, radius, height, 40),
+      varyColorBrightness(stone, i * 0.08),
+      { roughness: 0.92 },
+      xform([0, height / 2, 0]),
+    ),
+  );
+  const lift = xform([0, 0.1, 0], [0, Math.PI / 5, 0], [HUMAN_SCALE, HUMAN_SCALE, HUMAN_SCALE]);
+  const parts = well(settings);
+  for (const p of parts) p.matrix.premultiply(lift);
+  return asObstacle([...steps, ...parts]);
+}
+
 export function propsParts(
   lookup: CellLookup,
   ground: PavedExtent,
@@ -486,13 +507,12 @@ export function propsParts(
 
   // Cases pavées hors des rues : tout ce qui peut recevoir un objet.
   const yards = new Set<string>();
-  for (let x = 0; x < width; x += 1) {
-    for (let z = 0; z < depth; z += 1) {
-      if (isYardCell(lookup, streets, x, z)) yards.add(key(x, z));
-    }
+  for (const [x, z] of townColumns(ground)) {
+    if (isYardCell(lookup, streets, x, z)) yards.add(key(x, z));
   }
 
-  const wells = wellCells(yards, streets, width, depth);
+  // Une ville ronde a le sien sur la place (`placeWell`).
+  const wells = ground.town ? new Set<string>() : wellCells(yards, streets, width, depth);
   const result: Array<{ x: number; z: number; parts: Part[] }> = [];
   const place = (x: number, z: number, parts: Part[], matrix: THREE.Matrix4) => {
     // Dessinés pour une case de 2,8 m : posés à leur taille réelle (config/scale.ts).

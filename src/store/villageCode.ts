@@ -6,7 +6,8 @@
 
 import { GRID_HEIGHT, GRID_SIZE_MAX, GRID_SIZE_MIN } from '../config/gridConfig';
 import { DEFAULT_TERRAIN, parseTerrain, type SculptEntry } from '../terrainShape';
-import type { SavedBlock, SavedVillage } from './villageStorage';
+import { roundTown } from '../town';
+import { ROUND_SLOTS, type SavedBlock, type SavedVillage } from './villageStorage';
 
 /** Clé du lien : `#v=…`. */
 export const HASH_KEY = 'v';
@@ -18,16 +19,19 @@ const FORMAT_VERSION = 2;
 const WIDE_SCULPT_VERSION = 3;
 /** Comme la v3, avec une rivière. Écrite seulement dans ce cas, pour la même raison. */
 const RIVER_VERSION = 4;
-const VERSIONS = [1, FORMAT_VERSION, WIDE_SCULPT_VERSION, RIVER_VERSION];
+/** Ville ronde : [5, anneaux, rivière (0 ou 1)], puis comme la v3 à partir de la graine. */
+const ROUND_VERSION = 5;
+const VERSIONS = [1, FORMAT_VERSION, WIDE_SCULPT_VERSION, RIVER_VERSION, ROUND_VERSION];
 /** Décalage des crans de modelage (signés) pour tenir dans un octet. */
 const STEPS_BIAS = 128;
 
-export function encodeVillage({ gridSize, blocks, terrain = DEFAULT_TERRAIN }: SavedVillage): string {
+export function encodeVillage({ gridSize, rings, blocks, terrain = DEFAULT_TERRAIN }: SavedVillage): string {
   const { seed, sculpt, river } = terrain;
-  const wide = river || sculpt.length > 255;
+  const wide = rings || river || sculpt.length > 255;
   const bytes = [
-    river ? RIVER_VERSION : wide ? WIDE_SCULPT_VERSION : FORMAT_VERSION,
-    gridSize,
+    ...(rings
+      ? [ROUND_VERSION, rings, river ? 1 : 0]
+      : [river ? RIVER_VERSION : wide ? WIDE_SCULPT_VERSION : FORMAT_VERSION, gridSize]),
     seed >>> 24,
     (seed >>> 16) & 255,
     (seed >>> 8) & 255,
@@ -49,9 +53,14 @@ export function decodeVillage(code: string): SavedVillage | null {
   }
 
   const bytes = Array.from(binary, (char) => char.charCodeAt(0));
-  const [version, gridSize, ...rest] = bytes;
+  const [version, size, ...afterSize] = bytes;
   if (!VERSIONS.includes(version)) return null;
-  if (!(gridSize >= GRID_SIZE_MIN && gridSize <= GRID_SIZE_MAX)) return null;
+  const town = version === ROUND_VERSION ? roundTown(size) : null;
+  if (version === ROUND_VERSION ? !town : !(size >= GRID_SIZE_MIN && size <= GRID_SIZE_MAX)) return null;
+  const rest = town ? afterSize.slice(1) : afterSize;
+  const river = town ? afterSize[0] === 1 : version === RIVER_VERSION;
+  const gridSize = town?.extent ?? size;
+  const inGrid = (x: number, z: number) => (town ? town.isLot(x, z) : x < size && z < size);
 
   let values = rest;
   let terrain = DEFAULT_TERRAIN;
@@ -63,11 +72,11 @@ export function decodeVillage(code: string): SavedVillage | null {
     const sculpt: SculptEntry[] = [];
     for (let i = 0; i < count; i += 1) {
       const [x, z, steps] = rest.slice(start + i * 3, start + 3 + i * 3);
-      if (x >= gridSize || z >= gridSize) return null;
+      if (!inGrid(x, z)) return null;
       sculpt.push([x, z, steps - STEPS_BIAS]);
     }
     const seed = ((rest[0] << 24) | (rest[1] << 16) | (rest[2] << 8) | rest[3]) >>> 0;
-    terrain = parseTerrain({ seed, sculpt, river: version === RIVER_VERSION }, gridSize);
+    terrain = parseTerrain({ seed, sculpt, river }, town ? ROUND_SLOTS : gridSize);
     values = rest.slice(start + count * 3);
   }
   if (values.length % 3 !== 0) return null;
@@ -75,8 +84,8 @@ export function decodeVillage(code: string): SavedVillage | null {
   const blocks: SavedBlock[] = [];
   for (let i = 0; i < values.length; i += 3) {
     const [x, y, z] = values.slice(i, i + 3);
-    if (x >= gridSize || z >= gridSize || y >= GRID_HEIGHT) return null;
+    if (!inGrid(x, z) || y >= GRID_HEIGHT) return null;
     blocks.push([x, y, z]);
   }
-  return { gridSize, blocks, terrain };
+  return { gridSize, ...(town && { rings: town.rings }), blocks, terrain };
 }
