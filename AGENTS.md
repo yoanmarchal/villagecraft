@@ -11,7 +11,7 @@ VillageCraft — a Vite + React + TypeScript app that procedurally generates a 3
 
 ## Core rules
 
-- **Grid**: [src/villageGrid.ts](src/villageGrid.ts) owns the cells and reruns `recomputeProceduralLogic()` after any mutation — never patch `cell.type` directly. Then call `useGridControllerStore.getState().commit()` (undo snapshot + scene refresh), never the refresh callback. Keep the `import.meta.hot?.accept(() => window.location.reload())` line at the end of `villageGrid.ts`.
+- **Grid**: [src/villageGrid.ts](src/villageGrid.ts) owns the cells and reruns `recomputeProceduralLogic()` (rules in [src/villageRules.ts](src/villageRules.ts)) after any mutation — never patch `cell.type` directly. Then call `useGridControllerStore.getState().commit()` (undo snapshot + scene refresh), never the refresh callback. Keep the `import.meta.hot?.accept(() => window.location.reload())` line at the end of `villageGrid.ts`.
 - **Neighbours**: query them through `getCell()` / `hasOccupiedCell()` on a `CellLookup` ([src/utils/cellUtils.ts](src/utils/cellUtils.ts)), never the raw grid array; the lookup is rebuilt per recompute, don't cache it across mutations.
 - **Two towns**: square or round ([src/town.ts](src/town.ts), [docs/village-rules.md](docs/village-rules.md)). Builders always work straight; the round town is bent when parts are merged. Use `hasColumn()` / `neighbourColumn()` instead of comparing with the grid size, and check both towns after a change to the grid, the ground or the colliders.
 - **Shape only**: procedural results depend on the shape of the village, never on click order (tested for windows and arches).
