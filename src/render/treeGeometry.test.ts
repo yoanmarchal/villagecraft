@@ -3,7 +3,7 @@ import { treeShapes, undergrowthShapes } from './treeGeometry';
 
 const triangles = (geometry: { index: { count: number } | null }) => geometry.index!.count / 3;
 
-describe.each(['broadleaf', 'slender', 'conifer'] as const)('treeShapes(%s)', (kind) => {
+describe.each(['broadleaf', 'slender', 'conifer', 'pine'] as const)('treeShapes(%s)', (kind) => {
   const { levels, shadow } = treeShapes(kind);
 
   it('tient son budget de triangles à chaque niveau', () => {

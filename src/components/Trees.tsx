@@ -214,6 +214,7 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
       broadleaf: treeShapes('broadleaf'),
       slender: treeShapes('slender'),
       conifer: treeShapes('conifer'),
+      pine: treeShapes('pine'),
       bush: undergrowthShapes('bush'),
       rock: undergrowthShapes('rock'),
       grass: undergrowthShapes('grass'),

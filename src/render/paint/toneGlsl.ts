@@ -86,7 +86,13 @@ const TONES = `
     float paintOpen = smoothstep(0.24, 0.32, paintFill + paintEdge);
     vec3 paintSunny = uPaintSun * mix(vcMidTone, 1.0, paintLight);
     vec3 paintShady = uPaintShade * vcShadeHue * mix(vec3(0.74, 0.76, 0.84), vec3(1.0), paintOpen);
-    reflectedLight.directDiffuse = diffuseColor.rgb * mix(paintShady, paintSunny, paintLit);
+    // Un pigment franc, plus encore à l'ombre : elle perd de la clarté, jamais sa couleur.
+    // Sauf sous la lune (lumière bleue), où tout se fond dans le bleu.
+    float paintVivid = mix(1.32, 1.14, paintLit);
+    paintVivid = mix(paintVivid, 1.0, step(uPaintSun.r, uPaintSun.b));
+    float paintLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 paintPigment = max(mix(vec3(paintLuma), diffuseColor.rgb, paintVivid), 0.0);
+    reflectedLight.directDiffuse = paintPigment * mix(paintShady, paintSunny, paintLit);
     reflectedLight.indirectDiffuse = vec3(0.0);
     reflectedLight.directSpecular = vec3(0.0);
     reflectedLight.indirectSpecular = vec3(0.0);

@@ -12,6 +12,8 @@ export const PAINTED_FOLIAGE_ALBEDO = `
     float leafStep = log2(leafLight) * 1.7;
     float leafFlat = exp2((floor(leafStep) + smoothstep(0.35, 0.65, fract(leafStep))) / 1.7);
     diffuseColor.rgb *= mix(1.0, leafFlat / leafLight, 0.8);
+    // Les verts les plus sombres (sapins, dessous) sont relevés : un lavis, pas un trou noir.
+    diffuseColor.rgb *= mix(1.0, mix(1.7, 1.0, smoothstep(0.02, 0.13, leafLight)), leaf);
 
     float grove = vcNoise(vec3(vDetailPos.x, 0.0, vDetailPos.z) * 0.07 + 2.6);
     vec3 leafHue = mix(vec3(1.0, 1.12, 0.95), vec3(1.75, 1.45, 0.95), smoothstep(0.4, 0.52, grove));

@@ -54,7 +54,8 @@ const FRAGMENT_SHADER = `
     float bend = max(2.0 * here - left - right, 2.0 * here - down - up) * distanceHere;
 
     float id = inputColor.a;
-    float leafy = step(0.25, id) * step(id, 0.35);
+    // Bornes larges : au bord d'une feuille, l'anticrénelage mélange son numéro (0,3) à celui du sol (0,15).
+    float leafy = step(0.16, id) * step(id, 0.42);
     // Un feuillage ne reçoit que sa silhouette : cerner chaque masse scintille quand la caméra tourne.
     float outline = smoothstep(mix(0.006, 0.11, leafy), mix(0.02, 0.32, leafy), bend);
     float crease = max(
@@ -64,9 +65,11 @@ const FRAGMENT_SHADER = `
 
     float light = dot(inputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     float press = mix(0.7, 1.2, hand) * mix(1.1, 0.8, smoothstep(0.1, 0.6, light));
+    // Au loin, une feuille fait un pixel : son trait clignoterait à chaque image d'une orbite.
+    float leafInk = mix(0.7, 0.0, smoothstep(10.0, 28.0, distanceHere));
     // Les arêtes s'effacent avant les silhouettes, tout s'efface dans l'air du lointain.
     float ink = max(
-      outline * (1.0 - smoothstep(45.0, 120.0, distanceHere)) * mix(1.0, 0.7, leafy),
+      outline * (1.0 - smoothstep(45.0, 120.0, distanceHere)) * mix(1.0, leafInk, leafy),
       crease * 0.75 * (1.0 - smoothstep(7.0, 20.0, distanceHere))
     );
     ink = clamp(ink * press, 0.0, 1.0) * 0.8 * step(1.0 / uInkPlanes.y * 1.5, here);

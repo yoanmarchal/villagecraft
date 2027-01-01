@@ -34,7 +34,7 @@ export function paintLight(settings: PaintLightSettings): { sun: THREE.Color; sh
   const directLevel = (settings.directionalIntensity / Math.PI) * luminance(direct);
   const level = (ambientLevel * 0.85 + directLevel * 0.95) * lerp(1, 0.62, moon);
   // Temps gris : peu de soleil, l'ombre est presque aussi claire que le reste.
-  const share = clamp((1.15 * ambientLevel) / Math.max(ambientLevel + directLevel, 1e-3), 0.3, 0.7);
+  const share = clamp((1.5 * ambientLevel) / Math.max(ambientLevel + directLevel, 1e-3), 0.4, 0.74);
 
   const sun = hue(direct)
     .lerp(new THREE.Color(1, 1, 1), 0.2 + 0.3 * low)

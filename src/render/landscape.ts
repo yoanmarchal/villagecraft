@@ -46,8 +46,8 @@ export function groundHeight(x: number, z: number, flatRadius: number, relief: R
   return terrainHeight(x, z, flatRadius) + reliefHeight(x, z, relief);
 }
 
-/** Feuillu étalé, feuillu élancé, sapin. */
-export type TreeKind = 'broadleaf' | 'slender' | 'conifer';
+/** Feuillu étalé, feuillu élancé, sapin, pin à plateaux. */
+export type TreeKind = 'broadleaf' | 'slender' | 'conifer' | 'pine';
 /** Ce qui pousse ou affleure entre les arbres. */
 export type UndergrowthKind = 'bush' | 'rock' | 'grass' | 'bloom';
 export type LandscapeKind = TreeKind | UndergrowthKind;
@@ -76,6 +76,7 @@ export const TREE_TRUNKS: Record<TreeKind, { radius: number; top: number; height
   broadleaf: { radius: 0.15, top: 0.075, height: 1.25 },
   slender: { radius: 0.11, top: 0.06, height: 1.4 },
   conifer: { radius: 0.1, top: 0.045, height: 1 },
+  pine: { radius: 0.11, top: 0.06, height: 1.9 },
 };
 
 /** Boîte d'un rocher à l'échelle 1 (repère local), pour le rendu et les collisions. */
@@ -83,7 +84,10 @@ export const ROCK_SIZE = { radius: 0.34, height: 0.36 };
 
 /** Échelle d'un arbre : horizontale (`girth`, son tronc s'épaissit avec la teinte) et verticale. */
 export function treeScale(tree: Pick<LandscapeInstance, 'kind' | 'scale' | 'tint'>): { girth: number; height: number } {
-  return { girth: tree.scale * (0.85 + tree.tint * 0.3), height: tree.scale * (tree.kind === 'conifer' ? 1.25 : 1) };
+  if (tree.kind !== 'conifer') return { girth: tree.scale * (0.85 + tree.tint * 0.3), height: tree.scale };
+  // Du sapin en colonne au sapin trapu : sans cela, une sapinière répète une seule silhouette.
+  const slim = (tree.tint * 13) % 1;
+  return { girth: tree.scale * (1.25 - 0.6 * slim), height: tree.scale * (1 + 0.4 * slim) };
 }
 
 /** Les arbres ne s'approchent pas à moins de cette distance (en cases) du bord de la grille. */
@@ -127,9 +131,15 @@ export function scatterTrees(
       const far = Math.min(1, (THICK_REACH / Math.max(1, edge)) ** 2) * (1 - horizon) + horizon;
       if (hash2(ix, iz, 3) > approach * far * (0.012 + 0.8 * grove)) continue;
 
-      const conifer = speciesNoise(x * 0.03, z * 0.03) + (hash2(ix, iz, 4) - 0.5) * 0.3 > 0.64;
+      const conifer = speciesNoise(x * 0.03, z * 0.03) + (hash2(ix, iz, 4) - 0.5) * 0.42 > 0.64;
       trees.push({
-        kind: conifer ? 'conifer' : hash2(ix, iz, 8) < 0.35 ? 'slender' : 'broadleaf',
+        kind: conifer
+          ? hash2(ix, iz, 9) < 0.3
+            ? 'pine'
+            : 'conifer'
+          : hash2(ix, iz, 8) < 0.35
+            ? 'slender'
+            : 'broadleaf',
         x,
         y: groundHeight(x, z, flatRadius, relief),
         z,
