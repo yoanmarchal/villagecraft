@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import type { RoundTown } from '../town';
 
 /** Cases couvertes autour de la grille : la lueur d'un mur de bord tombe dans l'herbe. */
 const MARGIN = 3;
@@ -18,6 +19,8 @@ export interface StreetLightMap {
   data: Uint8Array<ArrayBuffer>;
   width: number;
   depth: number;
+  /** Texels par unité du monde. */
+  density: number;
 }
 
 /**
@@ -49,7 +52,48 @@ export function streetLightMap(
     }
   }
   // Deux façades face à face n'éclairent pas deux fois plus : la somme plafonne.
-  return { data: Uint8Array.from(light, (sum) => Math.round(255 * (1 - Math.exp(-sum)))), width, depth };
+  return { data: Uint8Array.from(light, (sum) => Math.round(255 * (1 - Math.exp(-sum)))), width, depth, density: 1 };
+}
+
+/** Texels par unité dans une ville ronde, dont les cases ne sont pas alignées sur la carte. */
+const ROUND_DENSITY = 3;
+
+/** La même carte pour une ville ronde : lueur calculée par case, puis dessinée dans le monde. */
+export function roundStreetLightMap(
+  built: (x: number, z: number) => boolean,
+  windows: Iterable<{ x: number; z: number; lift: number }>,
+  town: RoundTown,
+): StreetLightMap {
+  const light = new Map<string, number>();
+  for (const { x, z, lift } of windows) {
+    const strength = Math.exp(-HEIGHT_LOSS * Math.max(0, lift));
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      let [cx, cz] = [x, z];
+      for (let step = 1; step <= REACH.length; step += 1) {
+        [cx, cz] = town.neighbour(cx, cz, dx, dz);
+        if (built(cx, cz)) break;
+        const key = `${cx},${cz}`;
+        light.set(key, (light.get(key) ?? 0) + REACH[step - 1] * strength);
+      }
+    }
+  }
+  const width = (town.extent + 2 * MARGIN) * ROUND_DENSITY;
+  const data = new Uint8Array(width * width);
+  for (let j = 0; j < width; j += 1) {
+    for (let i = 0; i < width; i += 1) {
+      const cell = town.cellAt(
+        (i + 0.5) / ROUND_DENSITY - town.radius - MARGIN,
+        (j + 0.5) / ROUND_DENSITY - town.radius - MARGIN,
+      );
+      data[j * width + i] = Math.round(255 * (1 - Math.exp(-(light.get(`${cell.x},${cell.z}`) ?? 0))));
+    }
+  }
+  return { data, width, depth: width, density: ROUND_DENSITY };
 }
 
 const texture = (data: Uint8Array<ArrayBuffer>, width: number, depth: number) => {
@@ -69,10 +113,10 @@ export const streetLightUniforms = {
   uStreetGlow: { value: new THREE.Color(0, 0, 0) },
 };
 
-export function updateStreetLight({ data, width, depth }: StreetLightMap): void {
+export function updateStreetLight({ data, width, depth, density }: StreetLightMap): void {
   streetLightUniforms.uStreetMap.value.dispose();
   streetLightUniforms.uStreetMap.value = texture(data, width, depth);
-  streetLightUniforms.uStreetSize.value.set(width, depth);
+  streetLightUniforms.uStreetSize.value.set(width / density, depth / density);
 }
 
 /**

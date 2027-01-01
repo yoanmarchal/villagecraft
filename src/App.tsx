@@ -18,13 +18,13 @@ const TweakpanePanel = lazy(() =>
 import { Toolbar } from './components/Toolbar';
 import { HintCard } from './components/HintCard';
 import { WalkOverlay } from './components/WalkOverlay';
-import { useControlStore } from './store/controlStore';
+import { chosenRings, useControlStore } from './store/controlStore';
 import { useGridControllerStore } from './store/gridControllerStore';
 import { useUiStore } from './store/uiStore';
-import { loadVillage, saveVillage, type SavedVillage } from './store/villageStorage';
+import { loadVillage, saveVillage, villageOf, type SavedVillage } from './store/villageStorage';
 import { GRID_HEIGHT } from './config/gridConfig';
 import { sceneBridge } from './api/sceneBridge';
-import { moveCursor } from './components/keyboardCursor';
+import { moveCursor, moveTownCursor } from './components/keyboardCursor';
 
 /** Ne pas détourner Ctrl+Z/Y quand l'utilisateur tape dans un champ (ex: couleur hex du panneau). */
 const isEditableTarget = (target: EventTarget | null) =>
@@ -34,30 +34,41 @@ const isEditableTarget = (target: EventTarget | null) =>
 /** Décalage qui garde le village centré quand la grille passe de `from` à `to` cases de côté. */
 const centeringOffset = (from: number, to: number) => Math.floor((to - from) / 2);
 
-/** Nouvelle grille de côté `size` contenant les blocs de `village`, recentrés (ceux qui débordent sont ignorés). */
-function gridFromVillage(village: SavedVillage, size: number): VillageGrid {
-  const next = new VillageGrid(size, GRID_HEIGHT, size);
-  const offset = centeringOffset(village.gridSize, size);
+/** Nouvelle grille de côté `size` (ou de `rings` anneaux : le centre ne bouge pas) contenant les blocs de `village`, recentrés (ceux qui débordent sont ignorés). */
+function gridFromVillage(village: SavedVillage, size: number, rings: number): VillageGrid {
+  const next = emptyGrid(size, rings);
+  const offset = rings > 0 ? 0 : centeringOffset(village.gridSize, size);
   next.importBlocks(village.blocks, offset, offset);
   if (village.terrain) next.setTerrain(village.terrain, offset, offset);
   return next;
 }
 
+const emptyGrid = (size: number, rings: number) =>
+  rings > 0 ? VillageGrid.round(rings, GRID_HEIGHT) : new VillageGrid(size, GRID_HEIGHT, size);
+
+/** La grille de départ d'une forme de ville : son village sauvegardé, sinon un village généré. */
+function startingGrid(saved: SavedVillage | null, size: number, rings: number): VillageGrid {
+  if (saved) return gridFromVillage(saved, size, rings);
+  const initial = emptyGrid(size, rings);
+  initial.generateTerrain(size);
+  return initial;
+}
+
+/** `village` n'a pas la taille de la grille affichée (des blocs peuvent en dépasser). */
+const isResized = (village: SavedVillage, size: number, rings: number) =>
+  rings > 0 ? village.rings !== rings : village.gridSize !== size;
+
 export function App() {
   const [renderTick, setRenderTick] = useState(0);
   const [previewCell, setPreviewCell] = useState<{ x: number; z: number } | null>(null);
   const gridSize = useControlStore((state) => state.gridSize);
+  const rings = useControlStore(chosenRings);
 
   // Grille initiale restaurée depuis la sauvegarde locale ; au tout premier
   // lancement (aucune sauvegarde, même vide), un petit village généré pour ne
   // pas accueillir l'utilisateur sur une grille vide.
-  const [saved] = useState(loadVillage);
-  const [grid, setGrid] = useState(() => {
-    if (saved) return gridFromVillage(saved, gridSize);
-    const initial = new VillageGrid(gridSize, GRID_HEIGHT, gridSize);
-    initial.generateTerrain(gridSize);
-    return initial;
-  });
+  const [saved] = useState(() => loadVillage(rings > 0));
+  const [grid, setGrid] = useState(() => startingGrid(saved, gridSize, rings));
 
   // Village tel qu'il était avant une série de redimensionnements : chaque
   // nouvelle taille repart de lui, pas de la grille précédente. Glisser le
@@ -66,7 +77,7 @@ export function App() {
   // en attendant : sa taille diffère alors de `gridSize`, et un rechargement
   // retrouve les blocs hors de la grille au lieu de les perdre.
   const [resizeSource, setResizeSource] = useState<SavedVillage | null>(() =>
-    saved && saved.gridSize !== gridSize ? saved : null,
+    saved && isResized(saved, gridSize, rings) ? saved : null,
   );
 
   // Changement de taille : on recrée la grille en y recopiant les blocs,
@@ -74,10 +85,17 @@ export function App() {
   // change") plutôt que dans un effet : React relance aussitôt le rendu avec
   // la nouvelle grille, sans jamais afficher une frame où `gridSize` et la
   // grille divergent.
-  if (grid.width !== gridSize) {
-    const source = resizeSource ?? { gridSize: grid.width, blocks: grid.exportBlocks(), terrain: grid.terrain };
+  if (grid.rings > 0 !== rings > 0) {
+    // Autre forme de ville : celle qu'on quitte est déjà sauvegardée, on reprend l'autre où on l'avait laissée.
+    const other = loadVillage(rings > 0);
+    setResizeSource(other && isResized(other, gridSize, rings) ? other : null);
+    setGrid(startingGrid(other, gridSize, rings));
+    setPreviewCell(null);
+  } else if (grid.rings !== rings || (rings === 0 && grid.width !== gridSize)) {
+    const source = resizeSource ?? villageOf(grid);
     setResizeSource(source);
-    setGrid(gridFromVillage(source, gridSize));
+    setGrid(gridFromVillage(source, gridSize, rings));
+    setPreviewCell(null);
   }
 
   // Prévient quand la nouvelle taille laisse des blocs hors de la grille.
@@ -98,7 +116,7 @@ export function App() {
 
   // Sauvegarde après chaque mutation de la grille.
   useEffect(() => {
-    saveVillage(resizeSource ?? { gridSize: grid.width, blocks: grid.exportBlocks(), terrain: grid.terrain });
+    saveVillage(resizeSource ?? villageOf(grid));
   }, [grid, renderTick, resizeSource]);
 
   // Bridge the imperative grid instance + refresh callback to the Tweakpane Actions module.
@@ -167,10 +185,15 @@ export function App() {
   const handleCanvasKeyDown = (event: ReactKeyboardEvent) => {
     const { viewMode, toolMode } = useUiStore.getState();
     if (viewMode === 'walk' || event.ctrlKey || event.metaKey || event.altKey) return;
-    const middle = Math.floor(gridSize / 2);
+    const { town } = grid;
+    const middle = town ? 0 : Math.floor(gridSize / 2);
     const cell = previewCell ?? { x: middle, z: middle };
     const camera = sceneBridge.getCamera?.();
-    const moved = camera ? moveCursor(event.key, cell, gridSize, camera) : null;
+    const moved = !camera
+      ? null
+      : town
+        ? moveTownCursor(event.key, cell, town, camera)
+        : moveCursor(event.key, cell, gridSize, camera);
     const demolish = event.key === 'Delete' || event.key === 'Backspace';
     const act = event.key === 'Enter' || event.key === ' ';
     if (!moved && !demolish && !act) return;
@@ -216,15 +239,16 @@ export function App() {
       >
         <VoxelScene
           cells={cells}
-          gridWidth={gridSize}
-          gridDepth={gridSize}
+          gridWidth={grid.extent}
+          gridDepth={grid.extent}
+          rings={grid.rings}
           selectedHeight={0}
           onAddBlock={handleAddBlock}
           onRemoveColumn={handleRemoveColumn}
           onSculpt={handleSculpt}
           terrain={terrain}
           onPreviewMove={(x, z) => {
-            const inside = x >= 0 && z >= 0 && x < gridSize && z < gridSize;
+            const inside = grid.hasColumn(x, z);
             // Même case : même objet, donc ni rendu React ni nouvelle image à chaque mouvement de souris.
             setPreviewCell((cell) => (!inside ? null : cell?.x === x && cell.z === z ? cell : { x, z }));
           }}

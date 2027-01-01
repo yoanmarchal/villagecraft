@@ -25,6 +25,17 @@ describe('VillageSession', () => {
     expect(() => session.buildRect(6, 6, 3, 1, 1)).toThrow(/outside/);
   });
 
+  it('builds a round town, across the seam, and keeps it in the share link', () => {
+    const session = new VillageSession(APP);
+    session.reset(8, null, false, 2);
+    expect(session.buildRect(21, 0, 3, 2, 1)).toBe(3 * 2 * 2);
+    expect(session.describe()).toMatchObject({ rings: 2, buildings: [{ columns: 6 }] });
+    expect(() => session.build(0, 2)).toThrow(/outside/);
+    const other = new VillageSession(APP);
+    other.load(session.shareLink());
+    expect(other.village()).toEqual(session.village());
+  });
+
   it('runs a river through the village and keeps it in the share link', () => {
     const session = new VillageSession('https://example.test/');
     session.reset(12, 3, true);

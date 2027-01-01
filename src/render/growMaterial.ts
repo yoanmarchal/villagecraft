@@ -23,6 +23,7 @@
  */
 
 import * as THREE from 'three';
+import { ROUND_SECTORS_GLSL } from '../town';
 import { createReliefUniforms, type ReliefUniforms } from './reliefUniforms';
 import { FLOOR_T } from './geometryCache';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';
@@ -44,12 +45,14 @@ export const POP_DURATION = 0.45;
  * VillageMeshes depuis `detailMinPixels`.
  */
 export const detailFarUniform = { value: 40 };
+/** 1 dans une ville ronde, partagé par tous les matériaux : réglé par VillageMeshes avec le village livré. */
+export const roundUniform = { value: 0 };
 /** Hauteur de chute des toits (en unités monde, ~1 par bloc) — "pas haut". */
 export const ROOF_DROP_HEIGHT = 0.6;
 /** Échelle de départ des murs — 0 (point) rendait le pop trop violent. */
 const WALL_MIN_SCALE = 0.65;
 
-// aCell : Int16 (non normalisé, lu en flottants) = (pivot : x, z × 2 et y × 100 ; w) avec
+// aCell : Int16 (non normalisé, lu en flottants) = (pivot : x, z × 64 et y × 100 ; w) avec
 // w = code × 4 + mode d'éclairage intérieur 0-2 ; code = chute × 100 (mode 0)
 // ou décalage vers le chandelier de la pièce (voir mergeParts).
 const GROW_DECLARATIONS = `
@@ -73,7 +76,7 @@ const GROW_APPLY = `
       transformed.y += (1.0 - growT) * growFallHeight;
     } else {
       float growScale = mix(${WALL_MIN_SCALE.toFixed(3)}, 1.0, growT);
-      transformed = mix(aCell.xyz * vec3(0.5, 0.01, 0.5), transformed, growScale);
+      transformed = mix(aCell.xyz * vec3(0.015625, 0.01, 0.015625), transformed, growScale);
     }
   }
 `;
@@ -110,6 +113,7 @@ const LAMP_Y = INTERIOR_LAMP_Y.toFixed(3);
 const LAMP_FALLOFF = '0.25';
 
 const INTERIOR_VERTEX_DECLARATIONS = `
+  uniform float uRound;
   varying vec3 vInteriorLocal;
   varying vec3 vInteriorLamp;
   varying vec3 vInteriorNormal;
@@ -124,11 +128,23 @@ const INTERIOR_VERTEX_APPLY = `
   {
     // Mode : 0 aucun, 1 coque (cavité seulement), 2 aménagement (voir InteriorKind).
     vInteriorMode = mod(aCell.w, 4.0);
-    vInteriorLocal = transformed - aCell.xyz * vec3(0.5, 0.01, 0.5);
+    vInteriorLocal = transformed - aCell.xyz * vec3(0.015625, 0.01, 0.015625);
     // Chandelier de la pièce : décalage (en cases) codé dans aCell.w (voir mergeParts).
     float lampCode = floor(aCell.w * 0.25);
     vInteriorLamp = vec3(floor(lampCode / 32.0) - 16.0, ${LAMP_Y}, mod(lampCode, 32.0) - 16.0);
     vInteriorNormal = objectNormal;
+    if (uRound > 0.5) {
+      // Ville ronde : retour au repère droit de la cellule (town.ts), où décalages et épaisseurs sont en cases.
+      vec2 pivot = aCell.xz * 0.015625;
+      float pivotRadius = max(length(pivot), 1e-3);
+      vec2 outward = pivot / pivotRadius;
+      float sectors = ${ROUND_SECTORS_GLSL};
+      vec2 tilt = vec2(dot(transformed.xz, vec2(outward.y, -outward.x)), dot(transformed.xz, outward));
+      float radius = max(length(tilt), 1e-3);
+      vInteriorLocal.xz = vec2(atan(tilt.x, tilt.y) * sectors * ${(1 / (2 * Math.PI)).toFixed(6)}, radius - pivotRadius);
+      vec2 here = transformed.xz / max(length(transformed.xz), 1e-3);
+      vInteriorNormal.xz = vec2(dot(objectNormal.xz, vec2(here.y, -here.x)), dot(objectNormal.xz, here));
+    }
   }
 `;
 
@@ -172,6 +188,7 @@ const INTERIOR_FRAGMENT_APPLY = `
 
 function injectInterior(shader: THREE.WebGLProgramParametersWithUniforms, interiorLight: { value: THREE.Color }): void {
   shader.uniforms.uInteriorLight = interiorLight;
+  shader.uniforms.uRound = roundUniform;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `${INTERIOR_VERTEX_DECLARATIONS}\n#include <common>`)
     .replace('#include <project_vertex>', `${INTERIOR_VERTEX_APPLY}\n#include <project_vertex>`);

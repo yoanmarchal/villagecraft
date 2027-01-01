@@ -1,6 +1,6 @@
 # Ville ronde : plan
 
-Statut : **proposé**, rien n'est codé. But : une ville en cercle, aux façades, toits et rues réellement courbes, autour d'une place.
+Statut : **fait**, sur la branche `round-town` (les 8 étapes). Fonctionnement : [village-rules.md](village-rules.md#round-town). But : une ville en cercle, aux façades, toits et rues réellement courbes, autour d'une place.
 
 ## Principe : bâtir droit, courber à la fin
 
@@ -34,19 +34,18 @@ Valeurs de l'essai, à ajuster à l'étape 2. Trois tailles : petite (anneau 1),
 | **7. Commandes**  | choix carrée / ronde à côté de la taille, sauvegarde, liens de partage (nouveau format), annulation, API et serveur MCP            | les anciens liens et sauvegardes s'ouvrent comme avant                                              |
 | **8. La rivière** | elle reste droite dans le monde et traverse les anneaux ; ponts dans l'axe des rues en rayon                                       | aucun bloc ni pavé dans l'eau ; jusque-là, le bouton « River » est désactivé en ville ronde         |
 
-Un commit par étape. Rien n'est visible dans l'app avant l'étape 7 ; les étapes 3 et 5 se jugent sur captures.
-
 ## Budget
 
 - Ville carrée : image identique, aucune perte.
 - Ville ronde, grande taille : pas plus lente que le 20 × 20 carré, en images/s comme au clic. À mesurer dès l'étape 3 (`npm run perf`, `npm run perf:fps`).
 
-## Risques connus
+## Ce que la réalisation a appris
 
-- **Pierres au loin (réaliste)** : l'essai montre des points sombres réguliers sur les tours. Le motif de joints du shader suit sans doute les axes du monde ; à confirmer et à traiter à l'étape 3.
-- **Anneau 1** : les cases y varient presque du simple au double. Portes et meubles peuvent paraître étirés ; s'il le faut, les objets à taille humaine seront posés sans être déformés (tournés seulement).
-- **Jonction** : l'essai ne relie pas la dernière case à la première. C'est le cœur de l'étape 2, et tout code qui compare des `x` directement est à revoir (`villageGrid`, `cellUtils`, `ground`, `archCellParts`, `pavingParts`, `propsParts`, `roofCellParts`).
-- **Toits** : un faîtage qui ferait le tour complet n'a pas de bout ; la recherche de longueur doit s'arrêter après un tour.
+- **Pierres et murs** : une plaque de mur d'une case restait droite entre ses deux bords, devant ou derrière ses pierres. Les pièces larges sont coupées tous les tiers de case avant la courbure (`bendGeometry.ts`).
+- **Chunks** : des parts de tour de 4 cases donnaient 25 % de maillages en plus que le 20 × 20 et coûtaient autant d'images/s. Parts d'environ 6 cases.
+- **Ponts** : trop rares au hasard des rues. La génération garde un passage libre de la place vers l'autre rive.
+- **Petite ville (1 anneau)** : la rivière passe au bord, il n'y a pas d'autre rive à joindre, donc pas de pont.
+- **Anneau 1** : portes et meubles y sont un peu étirés ou resserrés (0,71 à 1,29) ; laissé tel quel.
 
 ## Écarté
 

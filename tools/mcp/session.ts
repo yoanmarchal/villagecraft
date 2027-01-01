@@ -7,8 +7,9 @@
 import { describeVillage, type VillageDescription } from '../../src/api/describeVillage';
 import { GRID_HEIGHT, GRID_SIZE_MAX, GRID_SIZE_MIN } from '../../src/config/gridConfig';
 import { decodeVillage, encodeVillage, HASH_KEY } from '../../src/store/villageCode';
-import type { SavedVillage } from '../../src/store/villageStorage';
+import { villageOf, type SavedVillage } from '../../src/store/villageStorage';
 import { DEFAULT_TERRAIN } from '../../src/terrainShape';
+import { roundTown, TOWN_RINGS_MAX } from '../../src/town';
 import { VillageGrid } from '../../src/villageGrid';
 
 export class VillageSession {
@@ -29,11 +30,15 @@ export class VillageSession {
     return new VillageGrid(size, GRID_HEIGHT, size);
   }
 
+  private static emptyTown(rings: number): VillageGrid {
+    if (!roundTown(rings)) throw new Error(`rings must be an integer from 1 to ${TOWN_RINGS_MAX}`);
+    return VillageGrid.round(rings, GRID_HEIGHT);
+  }
+
   private checkColumn(x: number, z: number): void {
-    const size = this.grid.width;
-    if (!Number.isInteger(x) || !Number.isInteger(z) || x < 0 || z < 0 || x >= size || z >= size) {
-      throw new Error(`column (${x}, ${z}) is outside the ${size}×${size} grid`);
-    }
+    if (this.grid.hasColumn(x, z)) return;
+    const { town, width } = this.grid;
+    throw new Error(`column (${x}, ${z}) is outside the ${town ? 'built rings' : `${width}×${width} grid`}`);
   }
 
   /** Hauteur d'une colonne en blocs posés (0 : libre). */
@@ -42,9 +47,9 @@ export class VillageSession {
     return top === null ? 0 : top + 1;
   }
 
-  /** Nouveau village vide, ou généré avec une graine (même graine → même village). */
-  reset(size: number, seed?: number | null, river = false): void {
-    this.grid = VillageSession.emptyGrid(size);
+  /** Nouveau village vide, ou généré avec une graine (même graine → même village) ; `rings` : ville ronde, `size` est ignoré. */
+  reset(size: number, seed?: number | null, river = false, rings = 0): void {
+    this.grid = rings ? VillageSession.emptyTown(rings) : VillageSession.emptyGrid(size);
     this.grid.setRiver(river);
     if (seed !== undefined && seed !== null) this.grid.generateTerrain(size, seed);
   }
@@ -54,7 +59,7 @@ export class VillageSession {
     const code = codeOrUrl.includes(`${HASH_KEY}=`) ? codeOrUrl.split(`${HASH_KEY}=`).pop()! : codeOrUrl;
     const village = decodeVillage(code.trim());
     if (!village) throw new Error('invalid village code or link');
-    this.grid = VillageSession.emptyGrid(village.gridSize);
+    this.grid = village.rings ? VillageSession.emptyTown(village.rings) : VillageSession.emptyGrid(village.gridSize);
     this.grid.importBlocks(village.blocks);
     this.grid.setTerrain(village.terrain ?? DEFAULT_TERRAIN);
   }
@@ -96,11 +101,17 @@ export class VillageSession {
     if (!Number.isInteger(width) || !Number.isInteger(depth) || width < 1 || depth < 1) {
       throw new Error('width and depth must be positive integers');
     }
-    this.checkColumn(x, z);
-    this.checkColumn(x + width - 1, z + depth - 1);
+    // Ville ronde : le tour se referme, le bâtiment peut passer le secteur 0.
+    const { town } = this.grid;
+    const at = (cx: number, cz: number) => (town ? town.wrap(cx, cz) : cx);
+    for (let cz = z; cz < z + depth; cz += 1) {
+      this.checkColumn(x, cz);
+      this.checkColumn(at(x + width - 1, cz), cz);
+    }
     let added = 0;
-    for (let cx = x; cx < x + width; cx += 1) {
+    for (let column = x; column < x + width; column += 1) {
       for (let cz = z; cz < z + depth; cz += 1) {
+        const cx = at(column, cz);
         // storeys étages + le toit : blocs posés de y = 0 à y = storeys.
         for (let y = this.height(cx, cz); y <= storeys; y += 1) {
           this.grid.addBlock(cx, y, cz);
@@ -130,7 +141,7 @@ export class VillageSession {
   }
 
   village(): SavedVillage {
-    return { gridSize: this.grid.width, blocks: this.grid.exportBlocks(), terrain: this.grid.terrain };
+    return villageOf(this.grid);
   }
 
   code(): string {

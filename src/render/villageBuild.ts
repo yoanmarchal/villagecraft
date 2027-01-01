@@ -41,6 +41,8 @@ export interface BuildRequest {
   settings: RenderSettings;
   width: number;
   depth: number;
+  /** Ville ronde : nombre d'anneaux ; 0 : ville carrée. */
+  rings: number;
   relief: Relief;
   mapping: WorldMapping;
   /** Mode Explorer (promenade) : collisions et portes mobiles en plus (VillageChunkCache.build). */
@@ -64,6 +66,8 @@ export interface WorkerRequest {
   settings: RenderSettings;
   width: number;
   depth: number;
+  /** Ville ronde : nombre d'anneaux ; 0 : ville carrée. */
+  rings: number;
   relief?: Relief;
   mapping: WorldMapping;
   explore: boolean;
@@ -137,7 +141,12 @@ export class VillageBuildHost {
       request.cells,
       mappingFunction(request.mapping),
       request.settings,
-      { width: request.width, depth: request.depth, relief: this.relief ?? undefined },
+      {
+        width: request.width,
+        depth: request.depth,
+        rings: request.rings,
+        relief: this.relief ?? undefined,
+      },
       request.explore,
     );
     const buffers: ArrayBuffer[] = [];
@@ -291,6 +300,7 @@ export class VillageBuildClient {
       settings: request.settings,
       width: request.width,
       depth: request.depth,
+      rings: request.rings,
       mapping: request.mapping,
       explore: request.explore,
       relief: request.relief !== this.sentRelief ? request.relief : undefined,

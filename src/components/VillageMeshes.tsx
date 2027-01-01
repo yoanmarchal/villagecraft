@@ -16,6 +16,7 @@ import {
   createGrowMaterialSet,
   disposeGrowMaterialSet,
   detailFarUniform,
+  roundUniform,
   POP_DURATION,
   updateGrowTime,
   type GrowMaterialSet,
@@ -79,6 +80,8 @@ interface VillageMeshesProps {
   /** Emprise de la grille : sert à paver les ruelles autour des bâtiments. */
   gridWidth: number;
   gridDepth: number;
+  /** Ville ronde : nombre d'anneaux (town.ts) ; 0 : ville carrée. */
+  rings: number;
   /** Relief du terrain : les bâtiments s'y posent de niveau, rues et décor suivent la pente. */
   relief: Relief;
   /**
@@ -125,6 +128,7 @@ export function VillageMeshes({
   toWorldPosition,
   gridWidth,
   gridDepth,
+  rings,
   relief,
   onPresent,
   explore,
@@ -146,6 +150,7 @@ export function VillageMeshes({
   // Tout ce qui dépend du village (relief des shaders, sol, animation)
   // suit la demande livrée, pas la grille courante.
   const [groups, setGroups] = useState<MergedGroup[]>([]);
+  const [shownRings, setShownRings] = useState(rings);
   const [built, setBuilt] = useState(false);
   const [shownRelief, setShownRelief] = useState(relief);
   const [colliders, setColliders] = useState<Float32Array | null>(null);
@@ -157,6 +162,7 @@ export function VillageMeshes({
       new VillageBuildClient(
         (next, { request, delay, colliders: solids, chimneys: mouths }) => {
           setGroups(next);
+          setShownRings(request.rings);
           setChimneys(mouths);
           setColliders(request.explore ? solids : null);
           setBuilt(true);
@@ -211,11 +217,12 @@ export function VillageMeshes({
       settings,
       width: gridWidth,
       depth: gridDepth,
+      rings,
       relief,
       mapping: sampleMapping(toWorldPosition),
       explore,
     });
-  }, [client, cells, toWorldPosition, settings, gridWidth, gridDepth, relief, explore]);
+  }, [client, cells, toWorldPosition, settings, gridWidth, gridDepth, rings, relief, explore]);
 
   // Relief connu des shaders (pied des murs sali au ras du sol) : uniforms
   // partagés par tous les matériaux, réglés en place.
@@ -225,6 +232,11 @@ export function VillageMeshes({
     invalidate();
   }, [reliefValue, shownRelief, invalidate]);
   useEffect(() => () => disposeReliefUniforms(reliefValue), [reliefValue]);
+
+  useLayoutEffect(() => {
+    roundUniform.value = shownRings > 0 ? 1 : 0;
+    invalidate();
+  }, [shownRings, invalidate]);
 
   // Un jeu de matériaux "grow" (voir growMaterial.ts) par groupe de
   // matériau, partagé par tous les chunks de ce groupe. Ceux qui servent

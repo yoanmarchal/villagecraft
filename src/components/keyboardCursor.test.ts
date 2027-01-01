@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { moveCursor } from './keyboardCursor';
+import { roundTown } from '../town';
+import { moveCursor, moveTownCursor } from './keyboardCursor';
 
 const from = { x: 2, z: 2 };
 const view = (x: number, z: number) => ({
@@ -25,5 +26,32 @@ describe('moveCursor', () => {
   it('reste dans la grille et ignore les autres touches', () => {
     expect(moveCursor('ArrowUp', { x: 0, z: 0 }, 5, view(0, 15))).toEqual({ x: 0, z: 0 });
     expect(moveCursor('Enter', from, 5, view(0, 15))).toBeNull();
+  });
+});
+
+describe('moveTownCursor', () => {
+  const town = roundTown(3)!;
+  const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
+  it('atteint toutes les cases à bâtir, rues franchies et couture comprise', () => {
+    for (const camera of [view(0, 15), view(9, 9)]) {
+      const seen = new Set(['0,0']);
+      const queue = [{ x: 0, z: 0 }];
+      for (const cell of queue) {
+        for (const key of keys) {
+          const next = moveTownCursor(key, cell, town, camera)!;
+          expect(town.isLot(next.x, next.z)).toBe(true);
+          if (!seen.has(`${next.x},${next.z}`)) queue.push(next);
+          seen.add(`${next.x},${next.z}`);
+        }
+      }
+      expect(seen.size).toBe(town.columns().filter(([x, z]) => town.isLot(x, z)).length);
+    }
+  });
+
+  it('va dans le sens de la flèche, et ignore les autres touches', () => {
+    // Devant la caméra (+z), « haut » mène vers la place.
+    expect(moveTownCursor('ArrowUp', { x: 0, z: 1 }, town, view(0, 15))).toEqual({ x: 0, z: 0 });
+    expect(moveTownCursor('a', { x: 0, z: 1 }, town, view(0, 15))).toBeNull();
   });
 });

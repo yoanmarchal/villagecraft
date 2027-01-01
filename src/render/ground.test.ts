@@ -290,7 +290,7 @@ describe('village sur un terrain en pente', () => {
     const pivots = new Set(
       cells.map((cell) => {
         const [wx, wy, wz] = grid.toWorldPosition(cell.x, cell.y, cell.z);
-        return `${wx * 2},${Math.round((wy + ground.baseAt(cell.x, cell.z)) * 100)},${wz * 2}`;
+        return `${wx * 64},${Math.round((wy + ground.baseAt(cell.x, cell.z)) * 100)},${wz * 64}`;
       }),
     );
     let checked = 0;

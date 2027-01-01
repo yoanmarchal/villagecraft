@@ -1,8 +1,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+export type TownShape = 'square' | 'round';
+
 export interface GridState {
   gridSize: number;
+  /** Ville carrée (grille de `gridSize`), ou ronde (`townRings` anneaux autour d'une place). Chacune garde son village. */
+  townShape: TownShape;
+  townRings: number;
 }
 
 export interface LightingState {
@@ -158,6 +163,8 @@ const DEFAULT_STATE: GridState &
   CellShapeState &
   CellTransitionState = {
   gridSize: 4,
+  townShape: 'square',
+  townRings: 2,
 
   ambientIntensity: 1.1,
   ambientColor: '#dfe9ff',
@@ -324,6 +331,10 @@ export function migrateControlState(persisted: unknown, version: number): Persis
   return state;
 }
 
+/** Anneaux de la ville choisie ; 0 : ville carrée. */
+export const chosenRings = ({ townShape, townRings }: Pick<ControlState, 'townShape' | 'townRings'>): number =>
+  townShape === 'round' ? townRings : 0;
+
 export const useControlStore = create<ControlState>()(
   persist(
     (set) => ({
@@ -331,9 +342,10 @@ export const useControlStore = create<ControlState>()(
 
       setGridSize: (gridSize) => set({ gridSize }),
       togglePanel: () => set((state) => ({ panelVisible: !state.panelVisible })),
-      // La taille de grille est conservée : la changer recrée la grille et
+      // La forme et la taille de la ville sont conservées : les changer recrée la grille et
       // rognerait le village, ce qu'on n'attend pas d'un reset de réglages.
-      resetToDefaults: () => set((state) => ({ ...DEFAULT_STATE, gridSize: state.gridSize })),
+      resetToDefaults: () =>
+        set(({ gridSize, townShape, townRings }) => ({ ...DEFAULT_STATE, gridSize, townShape, townRings })),
     }),
     {
       name: 'voxel-control-panel',

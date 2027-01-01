@@ -87,6 +87,11 @@ const nearby = (world: WalkWorld, x: number, z: number, margin: number) =>
 
 /** Rien n'arrête le promeneur aux pieds (x, y, z), ni ne l'approche à moins de `margin` en plan. */
 export function isFree(world: WalkWorld, x: number, y: number, z: number, margin = 0): boolean {
+  const chart = world.chartAt?.(x, z);
+  if (chart) {
+    const [localX, localZ] = chart.toLocal(x, z);
+    return isFree(chart.world, localX, y, localZ, margin);
+  }
   return nearby(world, x, z, margin).every((box) => blockingRadius(box, x, y, z, margin) === 0);
 }
 
@@ -165,6 +170,19 @@ function substep(world: WalkWorld, state: WalkerState, input: WalkInput, dt: num
     grounded = false;
   }
 
+  // Ville ronde : le pas se fait dans le repère droit de l'anneau, puis revient au monde.
+  const chart = world.chartAt?.(position[0], position[2]);
+  if (!chart) return settle(world, { position, velocity, grounded }, dt);
+  [position[0], position[2]] = chart.toLocal(position[0], position[2]);
+  [velocity[0], velocity[2]] = chart.turn(velocity[0], velocity[2]);
+  const moved = settle(chart.world, { position, velocity, grounded }, dt);
+  [moved.position[0], moved.position[2]] = chart.toWorld(moved.position[0], moved.position[2]);
+  [moved.velocity[0], moved.velocity[2]] = chart.turnBack(moved.velocity[0], moved.velocity[2]);
+  return moved;
+}
+
+/** Déplacement d'un pas à la vitesse de `state` : murs, puis gravité, plafond et sol. */
+function settle(world: WalkWorld, { position, velocity, grounded }: WalkerState, dt: number): WalkerState {
   if (!moveAxis(world, position, 0, velocity[0] * dt, grounded)) velocity[0] = 0;
   if (!moveAxis(world, position, 2, velocity[2] * dt, grounded)) velocity[2] = 0;
 

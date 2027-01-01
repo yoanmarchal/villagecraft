@@ -6,7 +6,7 @@ import { BlockType, type GridCell } from '../types';
 import { VillageMeshes } from './VillageMeshes';
 import { PlacementPreview } from './PlacementPreview';
 import { SkyDome } from './SkyDome';
-import { wearMap } from '../render/grass';
+import { roundWearMap, wearMap } from '../render/grass';
 import { Terrain } from './Terrain';
 import { Water } from './Water';
 import { riverCells, waterLevelAt } from '../render/river';
@@ -32,15 +32,17 @@ import { useControlStore, type ControlState } from '../store/controlStore';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useUiStore } from '../store/uiStore';
 import { GRID_HEIGHT, initialCameraScale, sceneScale, shadowCameraHalfSize } from '../config/gridConfig';
-import { raycastVoxels, targetColumn } from '../utils/voxelRaycast';
+import { raycastTown, raycastVoxels, targetColumn } from '../utils/voxelRaycast';
 import { createGround, raycastGround } from '../render/ground';
 import { groundHeight, scatterTrees, scatterUndergrowth } from '../render/landscape';
 import { isFlatRelief, reliefBound, reliefFor } from '../render/relief';
 import { requestShadowUpdate } from '../render/shadowRefresh';
-import { streetLightMap, updateStreetLight } from '../render/streetLight';
+import { roundStreetLightMap, streetLightMap, updateStreetLight } from '../render/streetLight';
 import { paintLight } from '../render/paint/paintLight';
 import { paintUniforms } from '../render/paint/toneGlsl';
 import type { TerrainShape } from '../terrainShape';
+import { roundTown } from '../town';
+import { roundWorld } from '../walk/roundWorld';
 
 // Chargé seulement quand le moniteur est activé (Debug) : hors du bundle initial.
 const Perf = lazy(() => import('r3f-perf').then((module) => ({ default: module.Perf })));
@@ -130,6 +132,8 @@ interface VoxelSceneProps {
   cells: GridCell[];
   gridWidth: number;
   gridDepth: number;
+  /** Ville ronde : nombre d'anneaux (`gridWidth` : son diamètre) ; 0 : ville carrée. */
+  rings: number;
   selectedHeight: number;
   onAddBlock: (x: number, y: number, z: number) => void;
   onRemoveColumn: (x: number, z: number) => void;
@@ -195,6 +199,7 @@ export function VoxelScene({
   cells,
   gridWidth,
   gridDepth,
+  rings,
   selectedHeight,
   onAddBlock,
   onRemoveColumn,
@@ -210,7 +215,8 @@ export function VoxelScene({
   const toolMode = useUiStore((state) => state.toolMode);
   const walking = useUiStore((state) => state.viewMode === 'walk');
   // Calculée une seule fois : R3F réapplique les options caméra si elles changent.
-  const gridSize = useControlStore((state) => state.gridSize);
+  const gridSize = Math.max(gridWidth, gridDepth);
+  const town = roundTown(rings);
   const [cameraPosition] = useState(() => initialCameraPosition(gridSize));
   // Distances caméra/brouillard étirées pour les grandes grilles (voir gridConfig).
   const scale = sceneScale(gridSize);
@@ -282,23 +288,23 @@ export function VoxelScene({
   const landscapeReach = Math.max(fogFar * scale, flatRadius + 20);
   // Relief sous le village, et niveau de chaque bâtiment posé dessus (ground.ts).
   const relief = useMemo(
-    () => reliefFor(Math.max(gridWidth, gridDepth), terrainRelief, terrain),
-    [gridWidth, gridDepth, terrainRelief, terrain],
+    () => reliefFor(gridSize, terrainRelief, terrain, rings),
+    [gridSize, terrainRelief, terrain, rings],
   );
   // Relief du village affiché : le village se construit dans un worker, le sol
   // et les arbres attendent sa livraison pour changer avec lui (sinon, à la
   // génération, le nouveau terrain s'affichait sous l'ancien village).
   const [shownRelief, setShownRelief] = useState(relief);
-  const ground = useMemo(() => createGround(cells, toWorldPosition, relief), [cells, toWorldPosition, relief]);
+  const ground = useMemo(
+    () => createGround(cells, toWorldPosition, relief, town),
+    [cells, toWorldPosition, relief, town],
+  );
   const wear = useMemo(() => {
     const built = new Set(cells.filter(({ y }) => y === 0).map(({ x, z }) => `${x},${z}`));
-    return wearMap(
-      (x, z) => built.has(`${x},${z}`),
-      gridWidth,
-      gridDepth,
-      riverCells(relief.river, gridWidth, gridDepth),
-    );
-  }, [cells, gridWidth, gridDepth, relief]);
+    const builtAt = (x: number, z: number) => built.has(`${x},${z}`);
+    const wet = riverCells(relief.river, gridWidth, gridDepth, town);
+    return town ? roundWearMap(builtAt, town, wet) : wearMap(builtAt, gridWidth, gridDepth, wet);
+  }, [cells, gridWidth, gridDepth, town, relief]);
   const streetLight = useMemo(() => {
     const footprint = cells.filter(({ y }) => y === 0);
     const built = new Set(footprint.map(({ x, z }) => `${x},${z}`));
@@ -308,8 +314,9 @@ export function VoxelScene({
         const [worldX, , worldZ] = toWorldPosition(x, 0, z);
         return { x, z, lift: ground.baseAt(x, z) - ground.heightAt(worldX, worldZ) };
       });
-    return streetLightMap((x, z) => built.has(`${x},${z}`), windows, gridWidth, gridDepth);
-  }, [cells, ground, toWorldPosition, gridWidth, gridDepth]);
+    const builtAt = (x: number, z: number) => built.has(`${x},${z}`);
+    return town ? roundStreetLightMap(builtAt, windows, town) : streetLightMap(builtAt, windows, gridWidth, gridDepth);
+  }, [cells, ground, toWorldPosition, gridWidth, gridDepth, town]);
   useLayoutEffect(() => updateStreetLight(streetLight), [streetLight]);
   const landAt = useMemo(
     () => (x: number, z: number) => groundHeight(x, z, flatRadius, shownRelief),
@@ -337,8 +344,9 @@ export function VoxelScene({
     const boxes = new Float32Array(colliders.length + trunks.length);
     boxes.set(colliders);
     boxes.set(trunks, colliders.length);
-    return createBoxWorld(boxes, landAt, flatRadius, waterAt);
-  }, [walking, colliders, trunks, landAt, waterAt, flatRadius]);
+    const world = createBoxWorld(boxes, landAt, flatRadius, waterAt);
+    return town ? roundWorld(world, town) : world;
+  }, [walking, colliders, trunks, landAt, waterAt, flatRadius, town]);
 
   // N8AO (~85 kB gzip) n'est chargé qu'une fois l'effet activé. Pas de
   // React.lazy + Suspense ici : l'EffectComposer ne recalcule ses passes que
@@ -376,12 +384,26 @@ export function VoxelScene({
    */
   const pickColumn = (event: ThreeEvent<PointerEvent>, build: boolean) => {
     const { origin, direction } = event.ray;
+    const solid = (x: number, y: number, z: number) => solidCells.has(voxelKey(x, y, z));
+    const baseOf = isFlatRelief(ground.relief) ? undefined : ground.baseAt;
+    if (town) {
+      const from: [number, number, number] = [origin.x, origin.y, origin.z];
+      const towards: [number, number, number] = [direction.x, direction.y, direction.z];
+      const block = raycastTown(town, from, towards, GRID_HEIGHT, solid, baseOf);
+      const soil = raycastGround(ground, from, towards);
+      if (block && (!soil || block.t <= soil.t + 1e-6)) {
+        const { x, z } = (build && block.from) || block;
+        return { gridX: x, gridZ: z };
+      }
+      const { x, z } = town.cellAt(soil?.x ?? event.point.x, soil?.z ?? event.point.z);
+      return { gridX: x, gridZ: z };
+    }
     const hit = raycastVoxels(
       [origin.x + gridWidth / 2, origin.y, origin.z + gridDepth / 2],
       [direction.x, direction.y, direction.z],
       [gridWidth, GRID_HEIGHT, gridDepth],
-      (x, y, z) => solidCells.has(voxelKey(x, y, z)),
-      isFlatRelief(ground.relief) ? undefined : ground.baseAt,
+      solid,
+      baseOf,
     );
     const soil = raycastGround(ground, [origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z]);
     if (hit && (!soil || hit.t <= soil.t + 1e-6)) {
@@ -510,6 +532,7 @@ export function VoxelScene({
         relief={shownRelief}
         gridWidth={gridWidth}
         gridDepth={gridDepth}
+        rings={rings}
         wear={wear}
         tufts={quality.tufts}
         painted={painted}
@@ -535,7 +558,7 @@ export function VoxelScene({
         painted={painted}
         animated={animated}
       />
-      <GridLines width={gridWidth} depth={gridDepth} relief={shownRelief} />
+      <GridLines width={gridWidth} depth={gridDepth} relief={shownRelief} rings={rings} />
       {walkWorld ? <WalkControls world={walkWorld} /> : <CameraFloor heightAt={cameraFloor} />}
       {/* Surface de clic : invisible (ni couleur ni profondeur), seulement
           raycastée — c'est son rayon qui sert ensuite à viser les blocs et le
@@ -558,6 +581,7 @@ export function VoxelScene({
         toWorldPosition={toWorldPosition}
         gridWidth={gridWidth}
         gridDepth={gridDepth}
+        rings={rings}
         relief={relief}
         onPresent={setShownRelief}
         explore={walking}
@@ -571,6 +595,7 @@ export function VoxelScene({
         getRemovalY={getRemovalY}
         baseAt={ground.baseAt}
         heightAt={ground.heightAt}
+        town={town}
       />
       {/* Désactivé (pas démonté) en promenade : il garde son point visé pour le retour. */}
       <OrbitControls
