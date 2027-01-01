@@ -1,14 +1,14 @@
 /**
- * Décor du village : de quoi meubler l'herbe laissée libre entre et autour
- * des bâtiments — un puits en pierre dans chaque cour fermée, et alentour
- * charrettes, meules de foin, tas de bûches, tonneaux et caisses, buissons
- * et petits arbres.
+ * Décor du village : de quoi meubler les cases pavées laissées libres entre
+ * et autour des bâtiments — un puits en pierre dans chaque cour fermée, et
+ * alentour charrettes, meules de foin, tas de bûches, tonneaux et caisses,
+ * potagers clos, linge qui sèche, buissons et petits arbres. Partout dans la grille, même sans bâtiment.
  *
  * Purement décoratif et entièrement dérivé de la grille (hash des
  * coordonnées, jamais Math.random) : bâtir sur une case fait disparaître
- * son objet, comme les pavés. Rien n'est jamais posé sur une case bâtie ou
- * pavée (la rue reste libre), ni loin du village (l'herbe y reste nue, pour
- * laisser la place de construire sans fouillis).
+ * son objet, comme les pavés. Tout est posé SUR le pavage (`PAVING_TOP`),
+ * jamais sur une case bâtie ni dans une rue (`streetCells` : la rue qui
+ * longe les bâtiments reste libre).
  *
  * Les clics ne voient pas ces objets : ils passent par le plan invisible et
  * la grille de voxels (voxelRaycast.ts).
@@ -20,13 +20,12 @@ import type { CellLookup } from '../../utils/cellUtils';
 import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
-import { isGrassCell, pavedCells } from './pavingParts';
+import { isYardCell, PAVING_TOP, streetCells, type PavedExtent } from './pavingParts';
 import { slopeAt, type HeightFn } from './drape';
+import { clothesLine } from './laundryParts';
 import { HUMAN_SCALE } from '../../config/scale';
 
-/** Distance (Chebyshev, en cases) au pavage en deçà de laquelle l'herbe peut recevoir un objet. */
-const PROP_REACH = 2;
-/** Part des cases d'herbe éligibles qui reçoivent un objet. */
+/** Part des cases de cour qui reçoivent un objet. */
 const PROP_DENSITY = 0.34;
 /**
  * Terrain en pente : les objets restent d'aplomb, posés à la hauteur du sol
@@ -274,13 +273,23 @@ function bushes(seed: number): Part[] {
 /** Petit arbre fruitier : tronc et houppier en trois masses. */
 function tree(seed: number): Part[] {
   const blob = sphereGeo(0.16, 8, 6);
-  const parts: Part[] = [part(cylinderGeo(0.028, 0.045, 0.42, 7), WOOD_DARK, WOOD_MAT, xform([0, 0.21, 0]))];
+  const parts: Part[] = [part(cylinderGeo(0.028, 0.045, 0.34, 7), WOOD_DARK, WOOD_MAT, xform([0, 0.17, 0]))];
   for (const [i, [x, y, z, scale]] of [
-    [0, 0.56, 0, 1.15],
-    [0.12, 0.47, 0.05, 0.8],
-    [-0.1, 0.5, -0.07, 0.85],
+    [0.01, 0.68, 0.01, 0.72],
+    [0.17, 0.52, 0.06, 0.66],
+    [-0.15, 0.55, -0.08, 0.72],
+    [0, 0.47, 0.17, 0.56],
+    [0.04, 0.5, -0.18, 0.58],
   ].entries()) {
+    // Une branche par masse, depuis la fourche du tronc.
+    const reach = Math.hypot(x, y - 0.32, z);
     parts.push(
+      part(
+        boxGeo(0.02, 0.18, 0.02),
+        WOOD_DARK,
+        WOOD_MAT,
+        xform([x / 2, (y + 0.32) / 2, z / 2], [Math.asin(z / reach), 0, -Math.asin(x / reach)]),
+      ),
       part(
         blob,
         LEAVES[(seed + i) % LEAVES.length],
@@ -305,23 +314,107 @@ function trough(settings: RenderSettings): Part[] {
   ];
 }
 
+/** Potager : carré de terre bêchée en sillons, choux et rames de haricots, clos d'une barrière ouverte d'un côté. */
+function garden(seed: number): Part[] {
+  const [halfX, halfZ] = [0.47, 0.4];
+  const soil = '#6b5440';
+  const parts: Part[] = [part(boxGeo(0.84, 0.07, 0.7), soil, { roughness: 1 }, xform([0, 0.035, 0]))];
+  const rows = [-0.24, -0.08, 0.08, 0.24];
+  rows.forEach((z, row) => {
+    parts.push(
+      part(
+        roundedBoxGeo(0.78, 0.05, 0.1, 0.02, 1),
+        varyColorBrightness(soil, 0.08),
+        { roughness: 1 },
+        xform([0, 0.07, z]),
+      ),
+    );
+    if ((row + seed) % 4 === 0) {
+      // Rames : deux perches croisées et leur feuillage.
+      for (let i = 0; i < 4; i += 1) {
+        const x = -0.28 + i * 0.187;
+        parts.push(
+          part(boxGeo(0.01, 0.34, 0.01), WOOD_LIGHT, WOOD_MAT, xform([x, 0.22, z], [0.16, 0, 0])),
+          part(
+            sphereGeo(0.1, 8, 6),
+            LEAVES[(seed + i) % LEAVES.length],
+            LEAF_MAT,
+            xform([x, 0.15, z - 0.01], [0, i, 0], [0.5, 0.62, 0.44]),
+          ),
+          part(
+            sphereGeo(0.1, 8, 6),
+            LEAVES[(seed + i + 1) % LEAVES.length],
+            LEAF_MAT,
+            xform([x + 0.01, 0.25, z + 0.012], [0, i, 0.3], [0.34, 0.6, 0.3]),
+          ),
+        );
+      }
+      return;
+    }
+    for (let i = 0; i < 5; i += 1) {
+      if (hash3(seed, row, i) < 0.15) continue; // déjà récolté
+      const size = 0.34 + 0.16 * hash3(seed, row, i + 9);
+      parts.push(
+        part(
+          sphereGeo(0.1, 8, 6),
+          LEAVES[(row + seed) % LEAVES.length],
+          LEAF_MAT,
+          xform([-0.31 + i * 0.155, 0.1, z], [0, 0, 0], [size, size * 0.75, size]),
+        ),
+      );
+    }
+  });
+  // Barrière : piquets un peu de guingois et deux lisses ; l'entrée prend la moitié d'un long côté.
+  const post = (x: number, z: number) =>
+    part(
+      boxGeo(0.026, 0.25, 0.026),
+      WOOD_DARK,
+      WOOD_MAT,
+      xform(
+        [x, 0.125, z],
+        [(hash3(seed, Math.round(x * 50), 81) - 0.5) * 0.14, 0, (hash3(seed, Math.round(z * 50), 82) - 0.5) * 0.14],
+      ),
+    );
+  for (const x of [-halfX, 0, halfX]) for (const z of [-halfZ, halfZ]) parts.push(post(x, z));
+  for (const x of [-halfX, halfX]) parts.push(post(x, 0));
+  for (const y of [0.1, 0.19]) {
+    const rail = (length: number, x: number, z: number, turn: number) =>
+      part(boxGeo(length, 0.022, 0.012), WOOD, WOOD_MAT, xform([x, y, z], [0, turn, 0]));
+    parts.push(
+      rail(halfX * 2 + 0.05, 0, -halfZ, 0),
+      rail(halfX + 0.03, -halfX / 2, halfZ, 0),
+      rail(halfZ * 2 + 0.05, -halfX, 0, Math.PI / 2),
+      rail(halfZ * 2 + 0.05, halfX, 0, Math.PI / 2),
+    );
+  }
+  return parts;
+}
+
+/** Linge qui sèche dans une cour : deux poteaux, une corde, et la corbeille au pied. */
+function washing(seed: number): Part[] {
+  const posts = [-0.38, 0.38].flatMap((x) => [
+    part(boxGeo(0.03, 0.66, 0.03), WOOD_DARK, WOOD_MAT, xform([x, 0.33, 0])),
+    part(boxGeo(0.02, 0.02, 0.12), WOOD_DARK, WOOD_MAT, xform([x, 0.63, 0])),
+  ]);
+  return [
+    ...posts,
+    ...clothesLine(0.76, 0.63, seed),
+    part(cylinderGeo(0.07, 0.055, 0.07, 10), WOOD_LIGHT, WOOD_MAT, xform([0.14, 0.035, 0.16])),
+  ];
+}
+
 // ── Placement ────────────────────────────────────────────────────────────────
 
 /**
  * Cases qui reçoivent un puits : la case la plus centrale de chaque cour
- * fermée (zone d'herbe qui ne touche pas le bord de la grille) ; à défaut de
- * cour, la case d'herbe éligible la plus proche du centre du village.
+ * fermée (zone hors rue qui ne touche pas le bord de la grille) ; à défaut de
+ * cour, la case de cour la plus proche du centre du village (de la grille,
+ * sans bâtiment).
  */
-function wellCells(
-  grass: Set<string>,
-  eligible: Set<string>,
-  paved: Set<string>,
-  width: number,
-  depth: number,
-): Set<string> {
+function wellCells(yards: Set<string>, streets: Set<string>, width: number, depth: number): Set<string> {
   const wells = new Set<string>();
   const seen = new Set<string>();
-  for (const start of grass) {
+  for (const start of yards) {
     if (seen.has(start)) continue;
     // Zone d'herbe d'un seul tenant (4-connexe).
     const region: Array<[number, number]> = [];
@@ -339,7 +432,7 @@ function wellCells(
         [x, z + 1],
       ]) {
         const k = key(nx, nz);
-        if (grass.has(k) && !seen.has(k)) {
+        if (yards.has(k) && !seen.has(k)) {
           seen.add(k);
           queue.push(k);
         }
@@ -353,19 +446,23 @@ function wellCells(
     );
     wells.add(key(bx, bz));
   }
-  if (wells.size > 0 || paved.size === 0) return wells;
+  if (wells.size > 0) return wells;
 
   // Pas de cour fermée : un puits quand même, au plus près du cœur du village.
-  let cx = 0;
-  let cz = 0;
-  for (const k of paved) {
-    const [x, z] = k.split(',').map(Number);
-    cx += x / paved.size;
-    cz += z / paved.size;
+  let cx = (width - 1) / 2;
+  let cz = (depth - 1) / 2;
+  if (streets.size > 0) {
+    cx = 0;
+    cz = 0;
+    for (const k of streets) {
+      const [x, z] = k.split(',').map(Number);
+      cx += x / streets.size;
+      cz += z / streets.size;
+    }
   }
   let best: string | null = null;
   let bestDistance = Infinity;
-  for (const k of eligible) {
+  for (const k of yards) {
     const [x, z] = k.split(',').map(Number);
     const distance = Math.hypot(x - cx, z - cz) + hash3(x, z, 3) * 0.01; // départage stable
     if (distance < bestDistance) {
@@ -379,42 +476,37 @@ function wellCells(
 
 export function propsParts(
   lookup: CellLookup,
-  ground: { width: number; depth: number },
+  ground: PavedExtent,
   settings: RenderSettings,
   /** Terrain en pente : hauteur du sol autour de chaque case (absent : sol plat à y = 0). */
   groundOf?: (x: number, z: number) => HeightFn,
 ): Array<{ x: number; z: number; parts: Part[] }> {
   const { width, depth } = ground;
-  const paved = pavedCells(lookup, ground);
-  if (paved.size === 0) return [];
+  const streets = streetCells(lookup, ground);
 
-  // Herbe libre de la grille, et sa part proche du village.
-  const grass = new Set<string>();
-  const eligible = new Set<string>();
+  // Cases pavées hors des rues : tout ce qui peut recevoir un objet.
+  const yards = new Set<string>();
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
-      if (!isGrassCell(lookup, paved, x, z)) continue;
-      grass.add(key(x, z));
-      let near = false;
-      for (let dx = -PROP_REACH; dx <= PROP_REACH && !near; dx += 1) {
-        for (let dz = -PROP_REACH; dz <= PROP_REACH && !near; dz += 1) near = paved.has(key(x + dx, z + dz));
-      }
-      if (near) eligible.add(key(x, z));
+      if (isYardCell(lookup, streets, x, z)) yards.add(key(x, z));
     }
   }
 
-  const wells = wellCells(grass, eligible, paved, width, depth);
+  const wells = wellCells(yards, streets, width, depth);
   const result: Array<{ x: number; z: number; parts: Part[] }> = [];
   const place = (x: number, z: number, parts: Part[], matrix: THREE.Matrix4) => {
     // Dessinés pour une case de 2,8 m : posés à leur taille réelle (config/scale.ts).
     matrix.multiply(new THREE.Matrix4().makeScale(HUMAN_SCALE, HUMAN_SCALE, HUMAN_SCALE));
+    // Posés sur le pavage, pas dedans.
+    let lift = PAVING_TOP;
     const heightAt = groundOf?.(x, z);
     if (heightAt) {
       const px = matrix.elements[12];
       const pz = matrix.elements[14];
       const [sx, sz] = slopeAt(heightAt, px, pz);
-      matrix.premultiply(xform([0, heightAt(px, pz) - Math.hypot(sx, sz) * PROP_FOOT, 0]));
+      lift += heightAt(px, pz) - Math.hypot(sx, sz) * PROP_FOOT;
     }
+    matrix.premultiply(xform([0, lift, 0]));
     for (const p of parts) p.matrix.premultiply(matrix);
     // Puits, charrette, tas de bois… : un obstacle pour le promeneur.
     result.push({ x, z, parts: asObstacle(parts) });
@@ -425,32 +517,44 @@ export function propsParts(
     place(x, z, well(settings), xform([0, 0, 0], [0, hash3(x, z, 5) < 0.5 ? 0 : Math.PI / 2, 0]));
   }
 
-  for (const k of eligible) {
-    if (wells.has(k)) continue;
-    const [x, z] = k.split(',').map(Number);
-    if (hash3(x, z, 7) >= PROP_DENSITY) continue;
-    // Le puits garde ses abords dégagés.
-    let besideWell = false;
-    for (let dx = -1; dx <= 1; dx += 1)
-      for (let dz = -1; dz <= 1; dz += 1) besideWell ||= wells.has(key(x + dx, z + dz));
-    if (besideWell) continue;
+  // Le puits garde ses abords dégagés.
+  const free = [...yards]
+    .map((k) => k.split(',').map(Number))
+    .filter(([x, z]) => ![-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => wells.has(key(x + dx, z + dz)))));
+  // Dès qu'il reste deux cases de cour, le village a son potager et son linge, quel que soit le tirage.
+  free.sort((a, b) => hash3(a[0], a[1], 29) - hash3(b[0], b[1], 29));
+  const [plot, line] = free.length > 1 ? free : [];
+
+  for (const cell of free) {
+    const [x, z] = cell;
+    const chosen = cell === plot || cell === line;
+    if (!chosen && hash3(x, z, 7) >= PROP_DENSITY) continue;
 
     const seed = Math.floor(hash3(x, z, 11) * 1000);
-    const pick = hash3(x, z, 13);
+    const pick = cell === plot ? 0.8 : cell === line ? 0.95 : hash3(x, z, 13);
     const parts =
-      pick < 0.24
+      pick < 0.15
         ? bushes(seed)
-        : pick < 0.4
+        : pick < 0.27
           ? tree(seed)
-          : pick < 0.54
+          : pick < 0.37
             ? hay()
-            : pick < 0.68
+            : pick < 0.48
               ? logs()
-              : pick < 0.82
+              : pick < 0.59
                 ? barrels(seed)
-                : pick < 0.92
+                : pick < 0.67
                   ? cart(seed)
-                  : trough(settings);
+                  : pick < 0.72
+                    ? trough(settings)
+                    : pick < 0.88
+                      ? garden(seed)
+                      : washing(seed);
+    // Un potager emplit sa case : d'équerre, l'entrée d'un côté ou de l'autre.
+    if (pick >= 0.72 && pick < 0.88) {
+      place(x, z, parts, xform([0, 0, 0], [0, (seed % 4) * (Math.PI / 2), 0]));
+      continue;
+    }
     // Légèrement décalé et tourné : jamais au cordeau, mais toujours dans sa case.
     place(
       x,

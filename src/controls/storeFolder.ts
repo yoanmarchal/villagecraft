@@ -45,9 +45,12 @@ export function registerStoreFolder(pane: Pane, { title, expanded = false, field
   const model: Record<string, unknown> = readModel(useControlStore.getState());
 
   let applyingFromPane = false;
+  // Un refresh réémet `change` avec la valeur arrondie au pas (0,9 → 0,8999…) : elle ne doit pas revenir au store.
+  let refreshing = false;
 
   for (const [key, params] of fields) {
     folder.addBinding(model, key, params).on('change', () => {
+      if (refreshing) return;
       applyingFromPane = true;
       const previous = useControlStore.getState()[key];
       useControlStore.setState({ [key]: fromPane(model[key], previous) } as Partial<ControlState>);
@@ -58,7 +61,9 @@ export function registerStoreFolder(pane: Pane, { title, expanded = false, field
   const unsubscribe = useControlStore.subscribe((state, previous) => {
     if (applyingFromPane || keys.every((key) => state[key] === previous[key])) return;
     Object.assign(model, readModel(state));
+    refreshing = true;
     folder.refresh();
+    refreshing = false;
   });
 
   return () => {

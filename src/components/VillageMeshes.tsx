@@ -15,6 +15,7 @@ import { sampleMapping, VillageBuildClient } from '../render/villageBuild';
 import {
   createGrowMaterialSet,
   disposeGrowMaterialSet,
+  detailFarUniform,
   POP_DURATION,
   updateGrowTime,
   type GrowMaterialSet,
@@ -22,13 +23,18 @@ import {
 import { matKey, type MaterialSpec } from '../render/parts';
 import { pickRenderSettings } from '../render/renderSettings';
 import type { Relief } from '../render/relief';
+import { streetLightUniforms } from '../render/streetLight';
+import { setPainted } from '../render/paint/toneGlsl';
+import { requestShadowUpdate, takeShadowUpdate } from '../render/shadowRefresh';
 import {
   createReliefUniforms,
   disposeReliefUniforms,
   updateReliefUniforms,
   type ReliefUniforms,
+  setRiverShader,
 } from '../render/reliefUniforms';
 import { useControlStore } from '../store/controlStore';
+import { useUiStore } from '../store/uiStore';
 import { hideAppLoader } from '../loader';
 import { sceneBridge } from '../api/sceneBridge';
 import { DOOR_OPEN_ANGLE, doorPose } from '../render/cells/doors';
@@ -40,11 +46,13 @@ const WINDOW_GLOW_COLOR = '#ffb45c';
 /** Intensité d'émission à `windowGlow` = 1 — assez pour passer le seuil du bloom. */
 const WINDOW_GLOW_INTENSITY = 2.2;
 /** Lueur des vitres une fois fondue (après opacité), à `windowGlow` = 1. */
-const GLASS_GLOW_INTENSITY = 0.1;
+const GLASS_GLOW_INTENSITY = 0.06;
 /** Teinte de l'appoint de jour des pièces : lumière du ciel entrée par les fenêtres. */
 const INTERIOR_DAY_COLOR = '#fff3e3';
 /** Intensité de la lampe des pièces à `windowGlow` = 1 (× albédo des surfaces). */
 const INTERIOR_LAMP_INTENSITY = 0.9;
+/** Lueur des fenêtres sur la rue à `windowGlow` = 1 (streetLight.ts). */
+const STREET_LIGHT_INTENSITY = 1;
 /**
  * Teinte de la lampe des pièces : plus pâle que la lueur des vitres. Aussi
  * saturée qu'elle, elle noyait tout l'intérieur dans le même orange — bois,
@@ -55,6 +63,8 @@ const INTERIOR_LAMP_COLOR = '#ffd9a8';
 const DOOR_OPEN_DISTANCE = 0.75;
 /** Vitesse d'ouverture et de fermeture des vantaux (rad/s) : grand ouvert en ~0,4 s. */
 const DOOR_SPEED = 4;
+/** Taille du détail fin le plus petit qui compte : une assise de pierre (~1/9 d'étage). */
+const DETAIL_SIZE = 0.1;
 
 /** Porte d'un mesh de pièces mobiles (voir doors.ts) : identifiant, charnière en monde. */
 interface DoorMeshData {
@@ -75,13 +85,23 @@ interface VillageMeshesProps {
    * aligne sol et arbres, pour que terrain et village changent ensemble.
    */
   onPresent?: (relief: Relief) => void;
-  /** Volumes de collision du promeneur livrés avec le village (monde, 6 nombres par boîte). */
-  onColliders?: (colliders: Float32Array) => void;
+  /**
+   * Mode Explorer (promenade) : le worker construit aussi les volumes de
+   * collision et les vantaux de porte à part ; le Builder s'en passe.
+   */
+  explore: boolean;
+  /**
+   * Volumes de collision du promeneur livrés avec le village (monde, 6 nombres
+   * par boîte) — null tant que le village affiché n'a pas été construit en Explorer.
+   */
+  onColliders?: (colliders: Float32Array | null) => void;
 }
 
+/** Patine procédurale partout sauf sur le verre et les pièces lumineuses. */
+const hasSurfaceDetail = (mat: MaterialSpec) => !mat.transparent && !mat.glow;
+
 function createMaterialSet(mat: MaterialSpec, relief: ReliefUniforms): GrowMaterialSet {
-  // Patine procédurale partout sauf sur le verre et les pièces lumineuses.
-  const detail = !mat.transparent && !mat.glow;
+  const detail = hasSurfaceDetail(mat);
   return createGrowMaterialSet(
     {
       vertexColors: true,
@@ -106,6 +126,7 @@ export function VillageMeshes({
   gridDepth,
   relief,
   onPresent,
+  explore,
   onColliders,
 }: VillageMeshesProps) {
   // Référence stable tant qu'aucune valeur ne change (useShallow).
@@ -113,6 +134,7 @@ export function VillageMeshes({
   const blockTransitionEnabled = useControlStore((state) => state.blockTransitionEnabled);
   const windowGlow = useControlStore((state) => state.windowGlow);
   const interiorFill = useControlStore((state) => state.interiorFill);
+  const painted = useControlStore((state) => state.renderStyle === 'painted');
   const invalidate = useThree((state) => state.invalidate);
 
   // Construction dans un Web Worker (villageBuild.ts) : l'interface ne fige
@@ -128,24 +150,49 @@ export function VillageMeshes({
   const [animateUntil, setAnimateUntil] = useState(0);
   const [client] = useState(
     () =>
-      new VillageBuildClient((next, { request, delay, colliders: solids }) => {
-        setGroups(next);
-        setColliders(solids);
-        setBuilt(true);
-        setShownRelief(request.relief);
-        // Apparitions recalées sur la livraison (retimeSpawns) : même décalage ici.
-        const latest = request.cells.reduce((max, cell) => Math.max(max, cell.spawnedAt ?? 0), 0);
-        if (latest + POP_DURATION > performance.now() / 1000 - delay) {
-          setAnimateUntil((until) => Math.max(until, latest + delay + POP_DURATION));
-        }
-      }),
+      new VillageBuildClient(
+        (next, { request, delay, colliders: solids }) => {
+          setGroups(next);
+          setColliders(request.explore ? solids : null);
+          setBuilt(true);
+          setShownRelief(request.relief);
+          // Apparitions recalées sur la livraison (retimeSpawns) : même décalage ici.
+          const latest = request.cells.reduce((max, cell) => Math.max(max, cell.spawnedAt ?? 0), 0);
+          if (latest + POP_DURATION > performance.now() / 1000 - delay) {
+            setAnimateUntil((until) => Math.max(until, latest + delay + POP_DURATION));
+          }
+        },
+        () => {
+          // Construction impossible : le village précédent reste affiché.
+          hideAppLoader();
+          useUiStore.getState().showToast('The village could not be rebuilt — undo, or reload the page');
+        },
+      ),
   );
   useEffect(() => () => client.dispose(), [client]);
+  // Ombres redessinées à la demande (shadowRefresh.ts) : à chaque rendu d'ici
+  // (village livré, réglages), puis pendant les animations (useFrame).
+  const gl = useThree((state) => state.gl);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    // La carte d'ombre est vide après une perte du contexte WebGL.
+    const onRestored = () => {
+      requestShadowUpdate();
+      invalidate();
+    };
+    // Le renderer est un objet impératif de three, pas un état React.
+    // eslint-disable-next-line react-hooks/immutability
+    gl.shadowMap.autoUpdate = false;
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      gl.shadowMap.autoUpdate = true;
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [gl, invalidate]);
+  useLayoutEffect(requestShadowUpdate);
   // Avant l'image suivante : sol et village livré s'affichent ensemble.
   useLayoutEffect(() => onPresent?.(shownRelief), [onPresent, shownRelief]);
-  useLayoutEffect(() => {
-    if (colliders) onColliders?.(colliders);
-  }, [onColliders, colliders]);
+  useLayoutEffect(() => onColliders?.(colliders), [onColliders, colliders]);
   // API (window.villagecraft) : attendre la fin d'une construction avant une capture.
   useEffect(() => {
     sceneBridge.isBuilding = () => !client.idle;
@@ -161,8 +208,9 @@ export function VillageMeshes({
       depth: gridDepth,
       relief,
       mapping: sampleMapping(toWorldPosition),
+      explore,
     });
-  }, [client, cells, toWorldPosition, settings, gridWidth, gridDepth, relief]);
+  }, [client, cells, toWorldPosition, settings, gridWidth, gridDepth, relief, explore]);
 
   // Relief connu des shaders (pied des murs sali au ras du sol) : uniforms
   // partagés par tous les matériaux, réglés en place.
@@ -187,6 +235,18 @@ export function VillageMeshes({
     }
     setMaterials(next);
   }
+
+  // Style de rendu : les vitres et les pièces lumineuses gardent le leur.
+  useLayoutEffect(() => {
+    for (const { mat } of groups) {
+      const set = materials.get(matKey(mat));
+      if (set && hasSurfaceDetail(mat)) {
+        setPainted(set.material, painted);
+        setRiverShader(set.material, shownRelief.river !== null);
+      }
+    }
+    invalidate();
+  }, [groups, materials, painted, shownRelief, invalidate]);
 
   // Libère les matériaux qui ne servent plus (et tous au démontage).
   useEffect(() => {
@@ -238,6 +298,7 @@ export function VillageMeshes({
       .multiplyScalar(interiorFill * (1 - windowGlow))
       .add(new THREE.Color(INTERIOR_LAMP_COLOR).multiplyScalar(windowGlow * INTERIOR_LAMP_INTENSITY));
     for (const set of materials.values()) set.interiorLight.value.copy(light);
+    streetLightUniforms.uStreetGlow.value.set(INTERIOR_LAMP_COLOR).multiplyScalar(windowGlow * STREET_LIGHT_INTENSITY);
     invalidate();
   }, [materials, interiorFill, windowGlow, invalidate]);
 
@@ -296,11 +357,35 @@ export function VillageMeshes({
       if (mesh.rotation.y === rotationY) continue;
       mesh.rotation.y = rotationY;
       mesh.position.set(...position);
+      requestShadowUpdate();
     }
     return moving;
   };
 
-  useFrame(({ invalidate }, delta) => {
+  // Détail fin (pierres, tuiles, pavés, meubles) : masqué dans les chunks
+  // lointains, avant chaque image — là où une pierre ferait moins de
+  // `detailMinPixels` de haut à l'écran (champ de vision et hauteur de la vue
+  // réels : plus loin sur un grand écran). Le shader estompe au même seuil la
+  // teinte mortier des murs (detailFarUniform), qui reprennent la teinte des pierres.
+  const detailMinPixels = useControlStore((state) => state.detailMinPixels);
+  useEffect(() => invalidate(), [detailMinPixels, invalidate]);
+  const hideFarDetail = (camera: THREE.Camera, viewHeight: number) => {
+    const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : 45;
+    const pixelsPerUnitAtOne = viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2));
+    detailFarUniform.value = (DETAIL_SIZE * pixelsPerUnitAtOne) / detailMinPixels;
+    for (const mesh of meshesRef.current.values()) {
+      if (!mesh.userData.detail) continue;
+      const sphere =
+        mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere!);
+      const visible = camera.position.distanceTo(sphere.center) - sphere.radius < detailFarUniform.value;
+      if (mesh.visible === visible) continue;
+      mesh.visible = visible;
+      requestShadowUpdate(); // le détail masqué ne porte plus d'ombre
+    }
+  };
+
+  useFrame(({ gl, invalidate, camera, size, viewport }, delta) => {
+    hideFarDetail(camera, size.height * viewport.dpr);
     if (meshesMounted.current && !loaderHidden.current) {
       loaderHidden.current = true;
       requestAnimationFrame(hideAppLoader);
@@ -308,8 +393,12 @@ export function VillageMeshes({
     // Même horloge que `cell.spawnedAt` (villageGrid.ts), pas celle du canvas.
     const time = performance.now() / 1000;
     for (const set of materials.values()) updateGrowTime(set, time, blockTransitionEnabled);
-    if (blockTransitionEnabled && time < animateUntil) invalidate();
+    if (blockTransitionEnabled && time < animateUntil) {
+      requestShadowUpdate();
+      invalidate();
+    }
     if (swingDoors(delta)) invalidate();
+    if (takeShadowUpdate()) gl.shadowMap.needsUpdate = true;
   });
 
   // Meshes des chunks gérés directement en three.js, pas en éléments React :
@@ -323,7 +412,7 @@ export function VillageMeshes({
     if (!parent) return;
     const meshes = meshesRef.current;
     const kept = new Set<string>();
-    for (const { key, mat, geometry, door } of groups) {
+    for (const { key, mat, geometry, door, detail } of groups) {
       const set = materials.get(matKey(mat));
       if (!set) continue;
       kept.add(key);
@@ -339,6 +428,7 @@ export function VillageMeshes({
       mesh.geometry = geometry;
       mesh.material = set.material;
       mesh.customDepthMaterial = set.depthMaterial;
+      mesh.userData.detail = detail === true;
       mesh.userData.door = door
         ? ({ doorId: key.slice(0, key.indexOf('|')), hinge: door } satisfies DoorMeshData)
         : null;

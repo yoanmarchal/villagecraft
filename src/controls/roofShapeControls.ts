@@ -13,7 +13,7 @@ export const registerRoofShapeControls = (pane: Pane) =>
       ['spireH', { label: 'tower roof height', min: 0.6, max: 2.5, step: 0.05 }],
       // Arrondi au multiple de 4 à l'usage : même nombre de merlons sur chaque côté de la tour.
       ['merlonCount', { label: 'tower merlons', min: 4, max: 16, step: 4 }],
-      ['merlonR', { min: 0.03, max: 0.2, step: 0.005 }],
-      ['merlonH', { min: 0.1, max: 0.6, step: 0.01 }],
+      ['merlonR', { label: 'merlon width', min: 0.03, max: 0.2, step: 0.005 }],
+      ['merlonH', { label: 'merlon height', min: 0.1, max: 0.6, step: 0.01 }],
     ],
   });

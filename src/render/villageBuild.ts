@@ -14,7 +14,9 @@
  * encore apparaître sont recalés sur l'heure de livraison : leur animation
  * ne se joue pas pendant l'attente, sans rien à l'écran. Chaque réponse est appliquée dans l'ordre (les
  * chunks « repris » se réfèrent à la réponse précédente). Sans `Worker`
- * (tests, vieux navigateurs), le même cache tourne sur place.
+ * (tests, vieux navigateurs), ou s'il ne se charge pas, le même cache tourne
+ * sur place. Une construction qui échoue est abandonnée et signalée
+ * (`onError`) ; la suivante repart d'un cache neuf.
  */
 
 import * as THREE from 'three';
@@ -41,6 +43,8 @@ export interface BuildRequest {
   depth: number;
   relief: Relief;
   mapping: WorldMapping;
+  /** Mode Explorer (promenade) : collisions et portes mobiles en plus (VillageChunkCache.build). */
+  explore: boolean;
 }
 
 /** Attributs d'un groupe fusionné (format de mergeParts), transférables. */
@@ -62,12 +66,13 @@ export interface WorkerRequest {
   depth: number;
   relief?: Relief;
   mapping: WorldMapping;
+  explore: boolean;
 }
 
 /** Message worker → page : chaque chunk, repris (`arrays` absent) ou refusionné. */
 export interface WorkerResponse {
   id: number;
-  groups: Array<{ key: string; mat: MaterialSpec; arrays?: GroupArrays; door?: DoorHinge }>;
+  groups: Array<{ key: string; mat: MaterialSpec; arrays?: GroupArrays; door?: DoorHinge; detail?: true }>;
   /** Volumes de collision du promeneur (monde, 6 nombres par boîte, voir walk/cellColliders.ts). */
   colliders: Float32Array;
 }
@@ -126,19 +131,21 @@ export class VillageBuildHost {
 
   handle(request: WorkerRequest, transfer: boolean): { response: WorkerResponse; transfer: ArrayBuffer[] } {
     if (request.relief) this.relief = request.relief;
-    const groups = this.cache.build(request.cells, mappingFunction(request.mapping), request.settings, {
-      width: request.width,
-      depth: request.depth,
-      relief: this.relief ?? undefined,
-    });
+    const groups = this.cache.build(
+      request.cells,
+      mappingFunction(request.mapping),
+      request.settings,
+      { width: request.width, depth: request.depth, relief: this.relief ?? undefined },
+      request.explore,
+    );
     const buffers: ArrayBuffer[] = [];
     // Le cache recrée ce tableau à chaque construction : il peut partir sans copie.
     const colliders = this.cache.colliders;
     if (transfer) buffers.push(colliders.buffer);
     const response: WorkerResponse = {
       id: request.id,
-      groups: groups.map(({ key, mat, geometry, door }) => {
-        const extra = door ? { door } : {};
+      groups: groups.map(({ key, mat, geometry, door, detail }) => {
+        const extra = { ...(door ? { door } : {}), ...(detail ? { detail } : {}) };
         // Déjà envoyé : la page a cette géométrie (ses tableaux ont même pu être transférés).
         if (this.sent.has(geometry)) return { key, mat, ...extra };
         this.sent.add(geometry);
@@ -176,6 +183,19 @@ export interface BuildDelivery {
   colliders: Float32Array;
 }
 
+const createWorker = () => new Worker(new URL('./villageWorker.ts', import.meta.url), { type: 'module' });
+
+/** Worker démarré d'avance, pour le premier client ; `failed` : son chargement a échoué avant d'être pris. */
+let prewarmed: { worker: Worker; failed: boolean } | null = null;
+
+/** À appeler au démarrage de la page : le worker se télécharge pendant que la scène se monte. */
+export function prewarmVillageWorker(): void {
+  if (typeof Worker === 'undefined' || prewarmed) return;
+  const entry = { worker: createWorker(), failed: false };
+  entry.worker.addEventListener('error', () => (entry.failed = true));
+  prewarmed = entry;
+}
+
 /** Côté page : envoie les demandes (une à la fois, la plus récente) et reconstruit les groupes. */
 export class VillageBuildClient {
   private worker: Worker | null = null;
@@ -186,14 +206,57 @@ export class VillageBuildClient {
   private inflight: { request: BuildRequest; sentAt: number } | null = null;
   private sentRelief: Relief | null = null;
   private geometries = new Map<string, THREE.BufferGeometry>();
+  /** Le worker a déjà répondu : une erreur vient d'une construction, pas de son chargement. */
+  private workerAnswered = false;
 
-  constructor(private onResult: (groups: MergedGroup[], delivery: BuildDelivery) => void) {
-    if (typeof Worker !== 'undefined') {
-      this.worker = new Worker(new URL('./villageWorker.ts', import.meta.url), { type: 'module' });
-      this.worker.addEventListener('message', (event: MessageEvent<WorkerResponse>) => this.receive(event.data));
-    } else {
-      this.local = new VillageBuildHost();
+  constructor(
+    private onResult: (groups: MergedGroup[], delivery: BuildDelivery) => void,
+    private onError: () => void = () => {},
+  ) {
+    const ready = prewarmed;
+    prewarmed = null;
+    if (typeof Worker === 'undefined' || ready?.failed) this.local = new VillageBuildHost();
+    else this.listen(ready?.worker ?? createWorker());
+  }
+
+  private listen(worker: Worker): void {
+    this.worker = worker;
+    worker.addEventListener('message', (event: MessageEvent<WorkerResponse>) => {
+      if (this.worker !== worker) return;
+      this.workerAnswered = true;
+      this.receive(event.data);
+    });
+    worker.addEventListener('error', (event) => {
+      if (this.worker !== worker) return;
+      event.preventDefault(); // traitée ici : pas une erreur de la page (main.tsx)
+      console.error('Village worker failed:', event.message || 'could not be loaded');
+      this.replaceWorker(worker);
+    });
+  }
+
+  private replaceWorker(worker: Worker): void {
+    worker.terminate();
+    this.sentRelief = null;
+    if (this.workerAnswered) {
+      // Construction plantée : on l'abandonne, un worker neuf prendra la suivante.
+      this.listen(createWorker());
+      this.abandon();
+      return;
     }
+    // Jamais répondu (fichier introuvable, bloqué…) : on construit sur place.
+    this.worker = null;
+    this.local = new VillageBuildHost();
+    this.pending ??= this.inflight?.request ?? null;
+    this.inflight = null;
+    this.busy = false;
+    this.flush();
+  }
+
+  private abandon(): void {
+    this.inflight = null;
+    this.busy = false;
+    this.onError();
+    this.flush();
   }
 
   /** Aucune construction en cours ni en attente. */
@@ -225,6 +288,7 @@ export class VillageBuildClient {
       width: request.width,
       depth: request.depth,
       mapping: request.mapping,
+      explore: request.explore,
       relief: request.relief !== this.sentRelief ? request.relief : undefined,
     };
     this.sentRelief = request.relief;
@@ -234,7 +298,16 @@ export class VillageBuildClient {
       this.worker.postMessage(message);
     } else {
       // Sur place : même chemin que le worker, réponse différée comme lui.
-      const { response } = this.local!.handle(message, false);
+      let response: WorkerResponse;
+      try {
+        ({ response } = this.local!.handle(message, false));
+      } catch (error) {
+        console.error('Village build failed:', error);
+        this.local = new VillageBuildHost();
+        this.sentRelief = null;
+        queueMicrotask(() => this.abandon());
+        return;
+      }
       queueMicrotask(() => this.receive(response));
     }
   }
@@ -243,12 +316,12 @@ export class VillageBuildClient {
     const { request, sentAt } = this.inflight!;
     const delay = performance.now() / 1000 - sentAt;
     const next = new Map<string, THREE.BufferGeometry>();
-    const groups: MergedGroup[] = response.groups.map(({ key, mat, arrays, door }) => {
+    const groups: MergedGroup[] = response.groups.map(({ key, mat, arrays, door, detail }) => {
       const geometry = arrays
         ? groupGeometry({ ...arrays, aSpawn: retimeSpawns(arrays.aSpawn, sentAt, delay) })
         : this.geometries.get(key)!;
       next.set(key, geometry);
-      return { key, mat, geometry, ...(door ? { door } : {}) };
+      return { key, mat, geometry, ...(door ? { door } : {}), ...(detail ? { detail } : {}) };
     });
     this.geometries = next;
     this.busy = false;

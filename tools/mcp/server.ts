@@ -56,10 +56,11 @@ server.registerTool(
     inputSchema: {
       size: z.number().int().min(GRID_SIZE_MIN).max(GRID_SIZE_MAX).default(8).describe('Grid side, in cells'),
       seed: z.number().int().min(0).optional().describe('Generate a village from this seed; omit for an empty grid'),
+      river: z.boolean().default(false).describe('Run a river through the village; stone bridges appear by themselves'),
     },
   },
-  guard(({ size, seed }) => {
-    session.reset(size, seed ?? null);
+  guard(({ size, seed, river }) => {
+    session.reset(size, seed ?? null, river);
     return state(seed === undefined ? `Empty ${size}×${size} village.` : `Village generated from seed ${seed}.`);
   }),
 );
@@ -150,6 +151,20 @@ server.registerTool(
   guard(({ x, z: cz, steps }) => {
     session.sculpt(x, cz, steps);
     return state(`Ground at (${x}, ${cz}) moved by ${steps} step(s).`);
+  }),
+);
+
+server.registerTool(
+  'village_river',
+  {
+    title: 'River',
+    description:
+      'Run a river through the village, or remove it. Its course follows from the terrain seed and the grid size; whatever stands in its bed is removed. Stone bridges appear by themselves where a street faces the water on both banks.',
+    inputSchema: { river: z.boolean() },
+  },
+  guard(({ river }) => {
+    const lost = session.setRiver(river);
+    return state(river ? `River added; ${lost} column(s) removed from its bed.` : 'River removed.');
   }),
 );
 

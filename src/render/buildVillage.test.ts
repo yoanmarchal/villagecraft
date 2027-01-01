@@ -4,6 +4,7 @@ import { VillageGrid } from '../villageGrid';
 import { buildVillage, CHUNK_SIZE, VillageChunkCache } from './buildVillage';
 import { FLOOR_T, WALL_T } from './geometryCache';
 import { ROOF_DROP_HEIGHT } from './growMaterial';
+import { houseSettings } from './cells/houseTints';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';
 import { PARAPET_H, WALKWAY_H } from './cells/walkwayParts';
 import { BlockType } from '../types';
@@ -24,7 +25,6 @@ const SETTINGS: RenderSettings = {
   roofBaseColor: '#c85a3f',
   spireColor: '#56606c',
   windowStoneRoughness: 0.85,
-  quoinMargin: 0.2,
   quoinRoughness: 0.9,
   ridgeY: 0.22,
   towerR: 0.5,
@@ -499,6 +499,17 @@ describe('VillageChunkCache', () => {
     expect(new Set(chunked.map(({ key }) => key)).size).toBe(chunked.length);
   });
 
+  it('puts the fine detail of each chunk in its own group, which the page hides far away', () => {
+    const groups = run(new VillageChunkCache(), bigVillage());
+    const detail = groups.filter((group) => group.detail);
+    expect(detail.length).toBeGreaterThan(0);
+    for (const group of groups) expect(group.key.endsWith('|detail')).toBe(group.detail === true);
+    // Pierres, tuiles, ardoises, pavés et meubles : l'essentiel des sommets du village.
+    const share = vertexCount(detail) / vertexCount(groups);
+    expect(share).toBeGreaterThan(0.4);
+    expect(share).toBeLessThan(0.85);
+  });
+
   it('reuses every merged geometry when nothing changed', () => {
     const grid = bigVillage();
     const cache = new VillageChunkCache();
@@ -633,7 +644,8 @@ describe('masonry', () => {
       }
       return seen;
     };
-    const wallColor = new THREE.Color(SETTINGS.wallBaseColor).getHexString();
+    const { wallBaseColor } = houseSettings(SETTINGS, grid.getOccupiedCells());
+    const wallColor = new THREE.Color(wallBaseColor).getHexString();
     for (const { mat, geometry } of groups) {
       if (mat.masonry && mat.doubleSide) expect([...colorsOf(geometry)]).toEqual([wallColor]);
     }

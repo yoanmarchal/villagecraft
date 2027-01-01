@@ -8,6 +8,6 @@ export const registerMaterialsControls = (pane: Pane) =>
       ['wallBaseColor', { label: 'wall color' }],
       ['roofBaseColor', { label: 'roof color' }],
       ['spireColor', { label: 'tower slate color' }],
-      ['wallRoughness', { min: 0, max: 1, step: 0.01 }],
+      ['wallRoughness', { label: 'wall roughness', min: 0, max: 1, step: 0.01 }],
     ],
   });

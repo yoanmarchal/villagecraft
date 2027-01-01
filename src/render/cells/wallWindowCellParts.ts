@@ -6,25 +6,29 @@
  * équivalente et bien moins coûteuse.
  */
 
-import { FACE_ROTATION_Y, type CellFace } from '../../utils/cellUtils';
+import { FACE_ROTATION_Y, getFaceCorners, type CellFace } from '../../utils/cellUtils';
 import { varyColorBrightness, shades } from '../../colorPalettes';
 import {
+  ashlarStoneGeo,
+  boxesGeo,
   boxGeo,
   frameWithHoleGeo,
   OPENING_SIZES,
   roundedBoxGeo,
+  STONE_EDGE,
   torusArcGeo,
   WALL_T,
+  type BoxSpec,
   type OpeningKind,
   type OpeningSpec,
 } from '../geometryCache';
-import { asInterior, mul, part, xform, type DoorHinge, type Part } from '../parts';
+import { asDetail, asInterior, mul, part, xform, type DoorHinge, type MaterialSpec, type Part } from '../parts';
 import { shellParts } from './shellParts';
 import { quoinHoles } from './decorations';
 import { openingKindsOf } from './openings';
 import { masonryFacesOf, masonryParts, type MasonryHole } from './masonryParts';
 import type { CellContext } from './context';
-import { DOOR_FRAME_W, DOOR_PANEL_T, doorHingeSide, doorSteps, openingScale, REVEAL_Z } from './doors';
+import { DOOR_FRAME_W, DOOR_PANEL_T, doorHingeSide, doorSteps, openingScale, REVEAL_Z, type DoorStep } from './doors';
 import { faceFramePoint } from './stairPlan';
 
 /** Chêne des portes, et fer forgé de leurs ferrures. */
@@ -32,8 +36,63 @@ const DOOR_WOOD_COLOR = '#6b4a2f';
 const DOOR_PLANKS = 5;
 const IRON_COLOR = '#2a2a2e';
 const IRON_MATERIAL = { metalness: 0.6, roughness: 0.5 };
+const WOOD_MATERIAL = { roughness: 1 };
+/** Fenêtres : largeur du cadre des vantaux (~4 cm) et des petits-bois (~2,5 cm). */
+const SASH_W = 0.013;
+const GLAZING_BAR = 0.0075;
+
+/** Pierre de taille d'une fenêtre, en repère de face : largeur (× échelle de l'ouverture), hauteurs, saillie. */
+interface DressedStone {
+  width: number;
+  y0: number;
+  y1: number;
+  proud: number;
+}
+const SILL: DressedStone = { width: 0.6, y0: -0.284, y1: -0.25, proud: 0.05 };
+const LINTEL: DressedStone = { width: 0.6, y0: 0.25, y1: 0.322, proud: 0.03 };
+/** Encastrement des pierres de taille dans le mur. */
+const DRESSED_EMBED = 0.02;
+
+/**
+ * Volet ouvert, rabattu contre le mur (repère de face) : il tient entre le
+ * cadre et le bord de la case, d'où sa largeur (volet plié en deux), et passe
+ * devant les chaînages d'angle (saillie 0,034).
+ */
+const SHUTTER = { width: 0.162, height: 0.45, near: 0.305, z: 0.543, planks: 3 };
+function shutterWoodwork(): Part['geo'] {
+  const { width, height, planks } = SHUTTER;
+  const plankW = width / planks;
+  return boxesGeo([
+    ...Array.from({ length: planks }, (_, i): BoxSpec => [
+      (i - (planks - 1) / 2) * plankW,
+      0,
+      0.006,
+      plankW - 0.004,
+      height - 0.004,
+      // Planches d'épaisseurs un peu inégales : le jour les distingue.
+      0.007 + (i % 2) * 0.002,
+    ]),
+    ...[-0.3, 0.3].map((dy): BoxSpec => [0, dy * height, 0.013, width - 0.01, 0.028, 0.008]),
+  ]);
+}
+/** Au-delà de ce rayon, le mur s'arrondit derrière le volet : pas de volets. */
+const SHUTTER_MAX_RADIUS = 0.12;
+
+/** Dalle d'une marche de perron (~7 cm), et son débord sur le massif. */
+const STEP_SLAB = 0.02;
+const STEP_NOSING = 0.007;
+
+/** Pierre à arête arrondie, étirée aux cotes `size` ; sa face avant regarde +z de `matrix`. */
+function stonePart(size: [number, number, number], color: string, mat: MaterialSpec, matrix: Part['matrix']): Part {
+  return {
+    ...part(ashlarStoneGeo(ALL_EDGES, ...size), color, mat, mul(matrix, xform([0, 0, 0], [0, 0, 0], size))),
+    rigidNormals: true,
+  };
+}
+const ALL_EDGES = STONE_EDGE.left | STONE_EDGE.right | STONE_EDGE.top | STONE_EDGE.bottom;
+
 /** Rideaux : lin, garance, pastel, vert, ocre. */
-const CURTAINS = ['#d8cdb4', '#8a3434', '#3d5a80', '#56704a', '#b8893f'];
+const CURTAINS = ['#cfc5b0', '#6f514b', '#6d7073', '#717363', '#a58a5a'];
 const CLOTH_MATERIAL = { roughness: 1 };
 
 /** Opacité des vitres : assez faible pour voir l'intérieur depuis la rue, de jour comme de nuit. */
@@ -41,9 +100,11 @@ export const WINDOW_GLASS_OPACITY = 0.3;
 
 export function wallWindowCellParts(ctx: CellContext): Part[] {
   const { cell, radii, settings } = ctx;
-  const { windowStoneRoughness } = settings;
+  const { windowStoneRoughness, shutterColor } = settings;
 
   const baseColor = settings.wallBaseColor;
+  // Détail des façades : matériau du parement, pour rejoindre son groupe (sinon un mesh de plus par chunk).
+  const detailMaterial: MaterialSpec = { roughness: windowStoneRoughness };
   // Verre clair, à peine teinté : l'intérieur (et demain son mobilier) doit
   // se voir depuis la rue. Le soir, la lumière vient de la pièce elle-même
   // (growMaterial.ts) ; la vitre n'ajoute qu'un voile chaud.
@@ -79,7 +140,8 @@ export function wallWindowCellParts(ctx: CellContext): Part[] {
   // De vraies pierres en saillie (masonryParts.ts), découpées au ras des
   // cadres : fenêtre, porte et son seuil, meurtrière.
   const openingHoles = (kind: OpeningKind, scale: number): MasonryHole[] => {
-    if (kind === 'window') return [{ t0: -0.3 * scale, t1: 0.3 * scale, y0: -0.25, y1: 0.25 }];
+    // Appui et linteau ont la largeur du cadre : une seule découpe (trois ralentissaient le clic).
+    if (kind === 'window') return [{ t0: -0.3 * scale, t1: 0.3 * scale, y0: SILL.y0, y1: LINTEL.y1 }];
     if (kind === 'slit') return [{ t0: -0.07 * scale, t1: 0.07 * scale, y0: -0.2, y1: 0.2 }];
     const door = OPENING_SIZES.door;
     return [
@@ -143,8 +205,34 @@ export function wallWindowCellParts(ctx: CellContext): Part[] {
   };
 
   // ── Fenêtre ────────────────────────────────────────────────────────────
-  const windowParts = (rotation: number, scale: number): Part[] => {
-    const faceRot = xform([0, 0, 0], [0, rotation, 0]);
+  const hasShutters = (face: CellFace) => Math.max(...getFaceCorners(face, radii, 'numeric')) <= SHUTTER_MAX_RADIUS;
+
+  const shutterParts = (faceRot: ReturnType<typeof xform>, scale: number, color: string): Part[] => {
+    const { width, height, near, z } = SHUTTER;
+    return [-1, 1].flatMap((side) => {
+      const center = side * (near * scale + width / 2);
+      // Une matrice par part : la fusion les place dans le monde en les modifiant.
+      const place = () => mul(faceRot, xform([center, 0, z]));
+      return [
+        // Fond : il se voit dans les joints, et seul de loin.
+        part(boxGeo(width, height, 0.01), varyColorBrightness(color, -0.08), WOOD_MATERIAL, place()),
+        // Planches et leurs deux barres.
+        ...asDetail([part(shutterWoodwork(), color, detailMaterial, place())]),
+      ];
+    });
+  };
+
+  const windowParts = (face: CellFace, scale: number): Part[] => {
+    const faceRot = xform([0, 0, 0], [0, FACE_ROTATION_Y[face], 0]);
+    const win = OPENING_SIZES.window;
+    const halfW = (win.w * scale) / 2;
+    const dressed = ({ width, y0, y1, proud }: DressedStone, color: string) =>
+      stonePart(
+        [width * scale, y1 - y0, proud + DRESSED_EMBED],
+        color,
+        detailMaterial,
+        mul(faceRot, xform([0, (y0 + y1) / 2, 0.5 + (proud - DRESSED_EMBED) / 2])),
+      );
     return [
       ...(ctx.hollow ? curtainParts(faceRot, scale) : []),
       // Cadre percé sur la face extérieure, son jour aligné sur l'ouverture de la coque
@@ -154,22 +242,105 @@ export function wallWindowCellParts(ctx: CellContext): Part[] {
         { roughness: 0.85 },
         mul(faceRot, xform([0, 0, 0.5])),
       ),
-      // Vitre transparente, en retrait dans l'épaisseur du mur (tableau visible)
+      // Vitre transparente, en retrait dans l'épaisseur du mur (tableau visible) ; le cadre des vantaux cache ses bords
       part(
-        roundedBoxGeo(0.54 * scale, 0.44, 0.02, glassRadius, 4),
+        boxGeo(0.54 * scale, 0.44, 0.02),
         windowGlassColor,
         { roughness: 0.1, metalness: 0, transparent: true, opacity: WINDOW_GLASS_OPACITY, glow: true },
         mul(faceRot, xform([0, 0, revealZ])),
       ),
-      // Séparateurs horizontal et vertical, juste devant la vitre
-      part(
-        boxGeo(0.54 * scale, 0.05, 0.019),
-        separatorColor,
-        { roughness: 1 },
-        mul(faceRot, xform([0, 0, revealZ + 0.015])),
-      ),
-      part(boxGeo(0.03, 0.44, 0.019), separatorColor, { roughness: 1 }, mul(faceRot, xform([0, 0, revealZ + 0.015]))),
+      // Montant central : la rencontre des deux vantaux.
+      part(boxGeo(0.026, win.h, 0.024), separatorColor, WOOD_MATERIAL, mul(faceRot, xform([0, 0, revealZ + 0.016]))),
+      ...asDetail([
+        // Cadre des vantaux contre le tableau, et petits-bois : deux carreaux de large et trois de haut par vantail.
+        part(
+          boxesGeo(
+            [-1, 1].flatMap((side): BoxSpec[] => [
+              [side * (halfW - SASH_W / 2), 0, 0, SASH_W, win.h, 0.019],
+              [0, side * (win.h / 2 - SASH_W / 2), 0, win.w * scale, SASH_W, 0.018],
+              [(side * halfW) / 2, 0, 0, GLAZING_BAR, win.h, 0.012],
+              [0, (side * win.h) / 6, 0, win.w * scale, GLAZING_BAR, 0.011],
+            ]),
+          ),
+          separatorColor,
+          detailMaterial,
+          mul(faceRot, xform([0, 0, revealZ + 0.015])),
+        ),
+        // Appui débordant et linteau d'une seule pierre.
+        dressed(SILL, windowFrameColor),
+        dressed(LINTEL, varyColorBrightness(baseColor, -0.08)),
+      ]),
+      ...(shutterColor && hasShutters(face) ? shutterParts(faceRot, scale, shutterColor) : []),
     ];
+  };
+
+  // ── Marche du perron ───────────────────────────────────────────────────
+  // Deux dalles au nez arrondi et légèrement débordant sur un massif
+  // maçonné ; le dessus reste exactement celui de `doorSteps` (collisions).
+  const doorStepParts = (faceRot: ReturnType<typeof xform>, step: DoorStep, k: number): Part[] => {
+    const { top, height, near, run, width } = step;
+    const seed = k * 3 + cell.x * 5 + cell.z * 7;
+    const tone = (i: number, base: number) => varyColorBrightness(baseColor, base + ((seed + i * 5) % 4) * 0.03);
+    const parts: Part[] = [
+      // Massif : fond de mortier, seul visible de loin.
+      part(
+        boxGeo(width, +(height - 0.004).toFixed(3), run),
+        varyColorBrightness(baseColor, -0.22),
+        { roughness: 0.94 },
+        mul(faceRot, xform([0, top - 0.004 - height / 2, near + run / 2])),
+      ),
+    ];
+    const stones: Part[] = [];
+    // Dalles, joint décalé d'une marche à l'autre ; face avant du bloc tournée vers le haut.
+    const outer = width + 2 * STEP_NOSING;
+    const joint = outer * (k % 2 ? 0.42 : 0.6);
+    for (const [i, x0, x1] of [
+      [0, 0, joint],
+      [1, joint, outer],
+    ]) {
+      stones.push(
+        stonePart(
+          [x1 - x0 - 0.003, run + STEP_NOSING, STEP_SLAB],
+          tone(i, -0.14),
+          detailMaterial,
+          mul(
+            faceRot,
+            xform([(x0 + x1 - outer) / 2, top - STEP_SLAB / 2, near + (run + STEP_NOSING) / 2], [-Math.PI / 2, 0, 0]),
+          ),
+        ),
+      );
+    }
+    // Pierres du massif sous les dalles : devant, puis sur les deux côtés jusqu'au sol.
+    const courses = Math.max(1, Math.round((height - STEP_SLAB) / 0.075));
+    const courseH = (height - STEP_SLAB) / courses;
+    for (let row = 0; row < courses; row += 1) {
+      const y = top - STEP_SLAB - (row + 0.5) * courseH;
+      const cut = width * ((row + k) % 2 ? 0.36 : 0.62);
+      for (const [i, x0, x1] of [
+        [2, 0, cut],
+        [3, cut, width],
+      ]) {
+        stones.push(
+          stonePart(
+            [x1 - x0 - 0.003, courseH - 0.003, 0.012],
+            tone(i + row, -0.2),
+            detailMaterial,
+            mul(faceRot, xform([(x0 + x1 - width) / 2, y, near + run])),
+          ),
+        );
+      }
+      for (const side of [-1, 1]) {
+        stones.push(
+          stonePart(
+            [run - 0.003, courseH - 0.003, 0.012],
+            tone(row + side + 6, -0.2),
+            detailMaterial,
+            mul(faceRot, xform([(side * width) / 2, y, near + run / 2], [0, (side * Math.PI) / 2, 0])),
+          ),
+        );
+      }
+    }
+    return [...parts, ...asDetail(stones)];
   };
 
   // ── Porte ──────────────────────────────────────────────────────────────
@@ -247,14 +418,7 @@ export function wallWindowCellParts(ctx: CellContext): Part[] {
         mul(faceRot, xform([0, -0.49, 0.501])),
       ),
       // Perron : marches de pierre jusqu'au terrain, s'il est plus bas que le seuil.
-      ...doorSteps(ctx, face, scale).map(({ top, height, near, run, width }, k) =>
-        part(
-          boxGeo(width, height, run),
-          varyColorBrightness(baseColor, -0.2 + ((k + cell.x + cell.z) % 3) * 0.03),
-          { roughness: 0.94 },
-          mul(faceRot, xform([0, top - height / 2, near + run / 2])),
-        ),
-      ),
+      ...doorSteps(ctx, face, scale).flatMap((step, k) => doorStepParts(faceRot, step, k)),
     ];
   };
 
@@ -287,7 +451,7 @@ export function wallWindowCellParts(ctx: CellContext): Part[] {
     const rot = FACE_ROTATION_Y[face];
     if (kind === 'door') parts.push(...doorParts(face, scale));
     else if (kind === 'slit') parts.push(...arrowSlitParts(rot, scale));
-    else parts.push(...windowParts(rot, scale));
+    else parts.push(...windowParts(face, scale));
   }
 
   return parts;

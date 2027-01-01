@@ -39,6 +39,11 @@ export interface SkyFogState {
 }
 
 export interface CameraState {
+  /**
+   * Pierres, tuiles, pavés et meubles sont masqués quand une pierre ferait
+   * moins de ce nombre de pixels de haut à l'écran (VillageMeshes).
+   */
+  detailMinPixels: number;
   dampingFactor: number;
   maxPolarAngle: number;
   minDistance: number;
@@ -55,7 +60,11 @@ export interface WalkState {
   walkFov: number;
 }
 
+/** `painted` : tons plats et ombres colorées (render/paint/). */
+export type RenderStyle = 'realistic' | 'painted';
+
 export interface PostFxState {
+  renderStyle: RenderStyle;
   aoEnabled: boolean;
   aoIntensity: number;
   aoRadius: number;
@@ -89,7 +98,6 @@ export interface CellMaterialsState {
 export interface CellDecorationsState {
   /** Rugosité des pierres du parement (masonryParts.ts). */
   windowStoneRoughness: number;
-  quoinMargin: number;
   quoinRoughness: number;
 }
 
@@ -169,6 +177,8 @@ const DEFAULT_STATE: GridState &
   groundRoughness: 0.95,
   terrainRelief: 1,
 
+  // Nouvelle clé : `persist` la fusionne dans les défauts, elle arrive seule.
+  detailMinPixels: 1,
   dampingFactor: 0.08,
   maxPolarAngle: Math.PI / 2.08,
   minDistance: 6,
@@ -179,6 +189,8 @@ const DEFAULT_STATE: GridState &
   walkInvertY: false,
   walkFov: 70,
 
+  // Nouvelle clé : elle arrive seule elle aussi.
+  renderStyle: 'realistic',
   aoEnabled: true,
   aoIntensity: 4,
   aoRadius: 1,
@@ -197,11 +209,10 @@ const DEFAULT_STATE: GridState &
 
   wallRoughness: 0.94,
   wallBaseColor: '#f5e6d3',
-  roofBaseColor: '#a65238',
+  roofBaseColor: '#8e5a45',
   spireColor: '#56606c',
 
   windowStoneRoughness: 0.85,
-  quoinMargin: 0.2,
   quoinRoughness: 0.9,
 
   ridgeY: 0.22,
@@ -285,6 +296,19 @@ export function migrateControlState(persisted: unknown, version: number): Persis
   // v3 → v4 : les pierres apparentes semées sur les murs ont laissé place à un
   // vrai parement de pierre ; leur nombre par face n'est plus un réglage.
   if (version < 4) delete state.windowStonesPerFace;
+  // v4 → v5 : nuit éclaircie (arbres et toits étaient des silhouettes noires).
+  // Le panneau avait pu enregistrer 0,8999… pour 0,9.
+  if (
+    version < 5 &&
+    state.skyTopColor === '#070b1c' &&
+    state.ambientIntensity === 0.4 &&
+    Math.abs(Number(state.directionalIntensity) - 0.9) < 1e-6
+  ) {
+    state.ambientIntensity = 1.2;
+    state.directionalIntensity = 1.6;
+  }
+  // v5 → v6 : tuiles moins saturées.
+  if (version < 6 && state.roofBaseColor === '#a65238') state.roofBaseColor = DEFAULT_STATE.roofBaseColor;
   if (version < 3) {
     const defaults = DEFAULT_STATE as unknown as PersistedState;
     for (const [key, oldDefault] of Object.entries(V2_CHANGED_DEFAULTS)) {
@@ -307,7 +331,7 @@ export const useControlStore = create<ControlState>()(
     }),
     {
       name: 'voxel-control-panel',
-      version: 4,
+      version: 6,
       migrate: (persisted, version) => migrateControlState(persisted, version) as unknown as ControlState,
     },
   ),

@@ -37,6 +37,8 @@ interface GridControllerState {
   clear: () => void;
   /** Relève (`delta` > 0) ou creuse (`delta` < 0) le terrain à la case (x, z). */
   sculpt: (x: number, z: number, delta: number) => void;
+  /** Fait passer une rivière dans le village, ou la retire. */
+  setRiver: (river: boolean) => void;
   generateTerrain: () => Promise<void>;
 }
 
@@ -90,6 +92,13 @@ export const useGridControllerStore = create<GridControllerState>()((set, get) =
     sculpt: (x, z, delta) => {
       const { grid, commit } = get();
       if (grid?.sculptTerrain(x, z, delta)) commit();
+    },
+
+    setRiver: (river) => {
+      const { grid, commit } = get();
+      if (!grid || (grid.terrain.river === true) === river) return;
+      grid.setRiver(river);
+      commit();
     },
 
     generateTerrain: async () => {

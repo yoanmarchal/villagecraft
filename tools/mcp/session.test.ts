@@ -25,6 +25,16 @@ describe('VillageSession', () => {
     expect(() => session.buildRect(6, 6, 3, 1, 1)).toThrow(/outside/);
   });
 
+  it('runs a river through the village and keeps it in the share link', () => {
+    const session = new VillageSession('https://example.test/');
+    session.reset(12, 3, true);
+    expect(session.describe().terrain.river).toBe(true);
+    expect(session.describe().text).toContain('~');
+    expect(decodeVillage(session.shareLink().split('#v=')[1])).toEqual(session.village());
+    expect(session.setRiver(false)).toBe(0);
+    expect(session.describe().text).not.toContain('~');
+  });
+
   it('round-trips through a share link, and rejects columns outside the grid', () => {
     const session = new VillageSession(APP, 10);
     session.reset(10, 3);

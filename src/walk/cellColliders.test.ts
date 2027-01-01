@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { VillageGrid } from '../villageGrid';
-import { VillageChunkCache } from '../render/buildVillage';
+import { CHUNK_SIZE, VillageChunkCache } from '../render/buildVillage';
 import { pickRenderSettings } from '../render/renderSettings';
 import { useControlStore } from '../store/controlStore';
 import type { CellFace } from '../utils/cellUtils';
@@ -40,6 +40,7 @@ function village(columns: Array<[number, number]>, levels: number, size = 8) {
     (x, y, z) => grid.toWorldPosition(x, y, z),
     pickRenderSettings(useControlStore.getState()),
     { width: size, depth: size },
+    true,
   );
   const world = createBoxWorld(cache.colliders, () => 0, 50);
   /** Point monde d'un point (x, z) du repère d'une cellule, au niveau de son plancher. */
@@ -210,6 +211,46 @@ describe('door panels', () => {
         expect(doorPose(door!, 0).position.every((c) => Math.abs(c) < 1e-9)).toBe(true);
       }
     }
+  });
+});
+
+describe('Builder and Explorer modes', () => {
+  it('builds colliders and separate door panels for the Explorer only, from the same cache', () => {
+    const grid = new VillageGrid(8, 10, 8);
+    for (const [x, z] of HOUSE) for (let y = 0; y < 3; y += 1) grid.addBlock(x, y, z);
+    const cache = new VillageChunkCache();
+    const settings = pickRenderSettings(useControlStore.getState());
+    const build = (explore: boolean) =>
+      cache.build(
+        grid.getOccupiedCells(),
+        (x, y, z) => grid.toWorldPosition(x, y, z),
+        settings,
+        { width: 8, depth: 8 },
+        explore,
+      );
+    const edit = build(false);
+    expect(cache.colliders.length).toBe(0);
+    expect(edit.some((group) => group.door)).toBe(false);
+    const explore = build(true);
+    expect(cache.colliders.length).toBeGreaterThan(0);
+    expect(explore.some((group) => group.door)).toBe(true);
+    // Retour au Builder : seuls les chunks qui contiennent une porte (ses vantaux y reviennent) sont refusionnés.
+    const doorChunks = new Set(
+      explore
+        .filter((group) => group.door)
+        .map((group) => {
+          const [x, , z] = group.key.slice('door:'.length).split('|')[0].split(',').map(Number);
+          return `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}|`;
+        }),
+    );
+    const back = new Map(build(false).map((group) => [group.key, group.geometry]));
+    let reused = 0;
+    for (const group of edit) {
+      const inDoorChunk = [...doorChunks].some((prefix) => group.key.startsWith(prefix));
+      if (!inDoorChunk) expect(back.get(group.key)).toBe(group.geometry);
+      if (back.get(group.key) === group.geometry) reused += 1;
+    }
+    expect(reused).toBeGreaterThan(edit.length / 2);
   });
 });
 

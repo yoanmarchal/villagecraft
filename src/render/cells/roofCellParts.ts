@@ -18,7 +18,7 @@ import {
   scaleCornerRadii,
 } from '../../utils/cellUtils';
 import type { GridCell } from '../../types';
-import { shades, varyColorBrightness } from '../../colorPalettes';
+import { mixColors, shades, varyColorBrightness } from '../../colorPalettes';
 import * as THREE from 'three';
 import {
   boxGeo,
@@ -45,6 +45,11 @@ const GABLE_Z = 0.466;
 /** Bardage des pignons : chêne grisé, et le fond sombre visible dans ses joints. */
 const GABLE_WOOD = '#7b5a3c';
 const GABLE_BACKING = '#3a2a1c';
+/** Rives et bandeaux d'égout : chêne vieilli, pas la couleur des tuiles. */
+const EDGE_WOOD = '#5a4433';
+/** Tuiles moussues ou noircies : teintes multipliées, plus fréquentes vers l'égout (l'eau y stagne). */
+const TILE_MOSS = '#6f6a45';
+const TILE_SOOT = -0.3;
 const FLUE_W = 0.14; // section de la souche de cheminée                                // plan médian du remplissage de pignon
 
 // Décalages Z des liteaux (4 rangées de tuiles le long du faîtage)
@@ -55,6 +60,24 @@ const TILE_T = 0.02;
 const TILE_LIFT = 0.016;
 const TILE_LAP = 0.03;
 const TILE_GAP = 0.006;
+
+/**
+ * Bout d'un pan le long du faîtage. Deux pans qui se suivent ne doivent jamais
+ * occuper la même bande : leurs tuiles, dans le même plan, s'emmêlaient.
+ * - `free` : pignon ou mur plus haut — le pan déborde ;
+ * - `run` : le toit continue dans la case voisine — bord à bord, et les tuiles
+ *   du quinconce enjambent le raccord (posées par la case côté −axe) ;
+ * - `cut` : raccord avec une demi-aile — bord à bord, tuiles coupées ;
+ * - `inset` : toit d'arche contre un pignon — il s'arrête au débord de celui-ci.
+ */
+export type RoofEnd = 'free' | 'run' | 'cut' | 'inset';
+
+/** Hash stable d'une tuile (jamais Math.random : même toit d'une construction à l'autre). */
+function tileHash(seed: number, row: number, i: number, side: number): number {
+  let h = Math.imul(seed + 11, 374761393) ^ Math.imul(row + 3, 668265263) ^ Math.imul(i * 2 + side + 7, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
 
 export function roofCellParts(ctx: CellContext): Part[] {
   const { cell, lookup, isIsolated, settings } = ctx;
@@ -80,12 +103,22 @@ export function roofCellParts(ctx: CellContext): Part[] {
     const neighbour = getCell(lookup, nx, cell.y, nz);
     return isGableRoofCell(lookup, neighbour) && getRidgeAxis(lookup, neighbour!) === across;
   });
+  const endOf = (side: 1 | -1): RoofEnd => {
+    const [nx, nz] = axis === 'x' ? [cell.x + side, cell.z] : [cell.x, cell.z + side];
+    const neighbour = getCell(lookup, nx, cell.y, nz);
+    if (!isGableRoofCell(lookup, neighbour)) return 'free';
+    return getRidgeAxis(lookup, neighbour!) === axis ? 'run' : 'cut';
+  };
   const gablePos = axis === 'z' ? !hasFront : !hasRight;
   const gableNeg = axis === 'z' ? !hasBack : !hasLeft;
+  const seed = cell.x * 31 + cell.z * 17;
   const parts = gableRoofParts(settings, {
     axis,
+    seed,
     gablePos,
     gableNeg,
+    endPos: endOf(1),
+    endNeg: endOf(-1),
     // Pans selon ±X local : monde ±X si faîtage selon Z ; si faîtage selon X
     // (rotation de 90°), +X local = −Z monde (back), −X local = +Z (front).
     eavePos: axis === 'z' ? !hasRight : !hasBack,
@@ -108,9 +141,12 @@ export function roofCellParts(ctx: CellContext): Part[] {
     parts.push(
       ...gableRoofParts(settings, {
         axis: across,
+        seed: seed + 5,
         extent: side > 0 ? 'pos' : 'neg',
         gablePos: false,
         gableNeg: false,
+        endPos: 'cut',
+        endNeg: 'cut',
         // Coin en L : côté pignon, le pan s'arrête dans l'épaisseur du pignon
         // (sinon il passait devant son pied, liteaux et bandeau compris).
         panRunPos: towardGablePos ? GABLE_Z - 0.03 : RUN,
@@ -139,8 +175,11 @@ export function gableRoofParts(
     eavePos = true,
     eaveNeg = true,
     flues = [],
+    seed = 0,
     baseY = 0,
     extent = 'full',
+    endPos = 'free',
+    endNeg = 'free',
     panRunPos = RUN,
     panRunNeg = RUN,
   }: {
@@ -151,6 +190,9 @@ export function gableRoofParts(
      * qui s'arrête au faîtage du toit principal (voir roofCellParts).
      */
     extent?: 'full' | 'pos' | 'neg';
+    /** Ce qui suit le pan à chaque bout (voir `RoofEnd`) ; sans effet au milieu de la case. */
+    endPos?: RoofEnd;
+    endNeg?: RoofEnd;
     gablePos: boolean;
     gableNeg: boolean;
     /**
@@ -171,6 +213,8 @@ export function gableRoofParts(
     panRunNeg?: number;
     /** Conduits de cheminée, en coordonnées de cellule (non tournées). */
     flues?: Array<{ x: number; z: number }>;
+    /** Décale le semis des tuiles vieillies d'une case à l'autre. */
+    seed?: number;
     baseY?: number;
   },
 ): Part[] {
@@ -193,12 +237,14 @@ export function gableRoofParts(
   const needGableNeg = gableNeg;
 
   // Étendue le long du faîtage (Z local) : débord de (PANEL_LEN − 1) / 2 aux
-  // bords de la case, aucun au milieu (une demi-aile s'arrête au faîtage).
+  // bouts libres, aucun au milieu (une demi-aile s'arrête au faîtage) ni là où
+  // le toit continue.
   const OVERHANG = (PANEL_LEN - 1) / 2;
   const z0 = extent === 'pos' ? 0 : -0.5;
   const z1 = extent === 'neg' ? 0 : 0.5;
-  const zA = z0 - (z0 === -0.5 ? OVERHANG : 0);
-  const zB = z1 + (z1 === 0.5 ? OVERHANG : 0);
+  const overhangAt = (end: RoofEnd) => (end === 'free' ? OVERHANG : end === 'inset' ? -OVERHANG : 0);
+  const zA = z0 - (z0 === -0.5 ? overhangAt(endNeg) : 0);
+  const zB = z1 + (z1 === 0.5 ? overhangAt(endPos) : 0);
   const panelLen = +(zB - zA).toFixed(4);
   const zMid = (zA + zB) / 2;
 
@@ -209,10 +255,11 @@ export function gableRoofParts(
   // Chaque tuile est un bloc aux arêtes arrondies (stoneBlockGeo, 12 sommets),
   // relevé vers l'égout par-dessus le rang du dessous : des rangs en relief,
   // avec leurs ombres, là où un motif dessiné par le shader crénelait.
-  const tileCount = Math.max(1, Math.round(panelLen / TILE_W));
-  const tileW = panelLen / tileCount;
+  const tileCount = Math.round(1 / TILE_W);
+  const tileW = 1 / tileCount;
   const tileGeo = stoneBlockGeo(STONE_EDGE.left | STONE_EDGE.right | STONE_EDGE.bottom);
   const tileTones = [-0.1, -0.05, 0, 0.04, 0.08].map((tone) => varyColorBrightness(roofColor, tone));
+  const agedTones = [mixColors(roofColor, TILE_MOSS, 0.55), varyColorBrightness(roofColor, TILE_SOOT)];
   const tileBasis = new THREE.Matrix4();
   const tileX = new THREE.Vector3();
   const tileY = new THREE.Vector3();
@@ -225,8 +272,21 @@ export function gableRoofParts(
     // Centre du pan : à mi-portée, depuis le faîtage.
     const centreY = RIDGE_Y - (RISE * run) / RUN / 2;
     const panelM = mul(G, xform([(side * run) / 2, centreY, zMid], [0, 0, -side * SLOPE_ANG]));
-    // Volige sombre : elle ne se voit qu'entre les tuiles et en rive.
-    parts.push(part(full ? panelGeo : boxGeo(slopeLen, PANEL_T, panelLen), colorDark, { roughness: 0.9 }, panelM));
+    // Volige sombre : elle ne se voit qu'entre les tuiles et en rive. Détail fin
+    // avec elles ; au loin, une volige à la couleur des tuiles, juste dessous
+    // (un peu plus petite : de près, la sombre la cache entièrement), en tient lieu.
+    parts.push({
+      ...part(full ? panelGeo : boxGeo(slopeLen, PANEL_T, panelLen), colorDark, { roughness: 0.9 }, panelM),
+      lod: 'detail',
+    });
+    parts.push(
+      part(
+        boxGeo(+(slopeLen - 0.006).toFixed(4), PANEL_T, +(panelLen - 0.006).toFixed(4)),
+        roofColor,
+        { roughness: 0.9 },
+        mul(panelM, xform([0, -0.002, 0])),
+      ),
+    );
 
     // Rangs à hauteur constante (TILE_ROWS par unité, depuis l'égout) : ils
     // se suivent d'un pan, d'une cellule et d'une demi-aile à l'autre.
@@ -252,10 +312,18 @@ export function gableRoofParts(
       // Quinconce : un rang sur deux commence par une demi-tuile.
       const offset = row % 2 === 0 ? 0 : tileW / 2;
       for (let i = offset === 0 ? 0 : -1; i < tileCount; i += 1) {
-        const za = Math.max(0, i * tileW + offset);
-        const zb = Math.min(panelLen, (i + 1) * tileW + offset);
+        // Trame calée sur la case : elle se suit d'une case à l'autre. Les
+        // tuiles de bout s'élargissent jusqu'à la rive.
+        let za = -0.5 + i * tileW + offset;
+        let zb = za + tileW;
+        if (za < -0.5 - 1e-6 && endNeg === 'run') continue; // posée par la case voisine
+        if (za < z0 + 1e-6) za = zA;
+        if (zb > z1 - 1e-6 && !(zb > 0.5 + 1e-6 && endPos === 'run')) zb = zB;
         if (zb - za < 0.02) continue;
-        const tone = tileTones[Math.abs(row * 7 + i * 13 + (side > 0 ? 3 : 0)) % tileTones.length];
+        const pick = tileHash(seed, row, i, side);
+        // Vieillie : ~1 tuile sur 5 à l'égout, presque aucune au faîtage.
+        const aged = pick % 100 < 20 * (1 - row / (RISE * TILE_ROWS)) + 2;
+        const tone = aged ? agedTones[(pick >>> 8) % 2] : tileTones[(pick >>> 8) % tileTones.length];
         parts.push({
           ...part(
             tileGeo,
@@ -263,12 +331,13 @@ export function gableRoofParts(
             { roughness: 0.86 },
             mul(
               panelM,
-              xform([-side * along, lift, (za + zb) / 2 - panelLen / 2]),
+              xform([-side * along, lift, (za + zb) / 2 - zMid]),
               tileBasis,
               xform([0, 0, 0], [0, 0, 0], [zb - za - TILE_GAP, length, TILE_T]),
             ),
           ),
           rigidNormals: true,
+          lod: 'detail',
         });
       }
     }
@@ -308,8 +377,8 @@ export function gableRoofParts(
   // Même longueur que les pans : il arrive au nu du bandeau bas de pignon
   // (0.54). Plus long de 6 cm, il dépassait de 3 cm à chaque angle de pignon.
   const eaveGeo = boxGeo(0.044, 0.064, panelLen);
-  if (eavePos) parts.push(part(eaveGeo, colorDark, { roughness: 0.89 }, mul(G, xform([0.518, EAVE_Y - 0.02, zMid]))));
-  if (eaveNeg) parts.push(part(eaveGeo, colorDark, { roughness: 0.89 }, mul(G, xform([-0.518, EAVE_Y - 0.02, zMid]))));
+  if (eavePos) parts.push(part(eaveGeo, EDGE_WOOD, { roughness: 0.89 }, mul(G, xform([0.518, EAVE_Y - 0.02, zMid]))));
+  if (eaveNeg) parts.push(part(eaveGeo, EDGE_WOOD, { roughness: 0.89 }, mul(G, xform([-0.518, EAVE_Y - 0.02, zMid]))));
 
   // ── Pignons ──
   const bargeGeo = boxGeo(SLOPE_LEN, 0.04, 0.05);
@@ -334,8 +403,8 @@ export function gableRoofParts(
         mul(G, xform([0, 0, sign * GABLE_Z], [0, sign === 1 ? 0 : Math.PI, 0])),
       ),
       // Rives (barge boards) le long des pentes
-      part(bargeGeo, colorDark, { roughness: 0.91 }, mul(G, xform([RUN / 2, CENTER_Y, zEnd], [0, 0, -SLOPE_ANG]))),
-      part(bargeGeo, colorDark, { roughness: 0.91 }, mul(G, xform([-RUN / 2, CENTER_Y, zEnd], [0, 0, SLOPE_ANG]))),
+      part(bargeGeo, EDGE_WOOD, { roughness: 0.91 }, mul(G, xform([RUN / 2, CENTER_Y, zEnd], [0, 0, -SLOPE_ANG]))),
+      part(bargeGeo, EDGE_WOOD, { roughness: 0.91 }, mul(G, xform([-RUN / 2, CENTER_Y, zEnd], [0, 0, SLOPE_ANG]))),
     );
     // Bardage : planches de bois verticales, de teintes inégales, du bandeau
     // bas jusqu'aux rives. Chaque planche monte jusqu'à la pente en son milieu ;
@@ -361,7 +430,7 @@ export function gableRoofParts(
     parts.push(
       part(
         gableBottomGeo,
-        colorDark,
+        EDGE_WOOD,
         { roughness: 0.89 },
         mul(G, xform([(bandX0 + bandX1) / 2, EAVE_Y - 0.02, sign * BAND_Z])),
       ),
@@ -466,7 +535,11 @@ function towerRoofParts({ radii, settings }: CellContext): Part[] {
     const [y0, s0] = rings[i];
     const [y1, s1] = rings[i + 1];
     // Voligeage sombre : il ne se voit qu'entre les ardoises, et à la pointe.
-    parts.push(part(spireBandGeo(towerR, towerRadii, y0, s0, y1, s1), slateUnder, { roughness: 0.9 }));
+    // Détail fin avec elles ; au loin, une bande à la couleur des ardoises,
+    // juste à l'intérieur, en tient lieu.
+    const band = spireBandGeo(towerR, towerRadii, y0, s0, y1, s1);
+    parts.push({ ...part(band, slateUnder, { roughness: 0.9 }), lod: 'detail' });
+    parts.push(part(band, spireColor, { roughness: 0.9 }, xform([0, 0, 0], [0, 0, 0], [0.996, 1, 0.996])));
   }
 
   // ── Ardoises ──
@@ -539,6 +612,7 @@ function towerRoofParts({ radii, settings }: CellContext): Part[] {
             mul(xform([centre.x, centre.y, centre.z]), basis, xform([0, 0, 0], [0, 0, 0], [width, length, SLATE_T])),
           ),
           rigidNormals: true,
+          lod: 'detail',
         });
       }
     }

@@ -1,7 +1,8 @@
 /**
- * Sol pavé : les cases vides au sol qui touchent un bâtiment (ruelles, rues,
- * passages sous les arches) reçoivent des pavés ; plus loin, l'herbe du
- * terrain reste visible. Calculé à chaque reconstruction, comme le reste.
+ * Sol pavé : toute case vide au sol de la grille reçoit des pavés — rues,
+ * passages sous les arches, cours et places ; hors de la grille, l'herbe du
+ * terrain. Le décor (propsParts.ts) se pose dessus, hors des rues. Calculé à
+ * chaque reconstruction, comme le reste.
  *
  * Chaque pavé est un vrai bloc aux arêtes arrondies (`stoneBlockGeo`, 12
  * sommets), posé à plat, bien d'aplomb : rangs réguliers en travers de la
@@ -24,6 +25,8 @@ import { drapeMatrix, type HeightFn } from './drape';
 
 /** Lit de terre et de sable, visible entre les pavés. */
 const BEDDING_COLOR = '#5f574c';
+/** Pavage vu de loin, sans ses pavés (détail masqué) : leur teinte moyenne. */
+const FAR_PAVING_COLOR = '#9c958a';
 const BEDDING_H = 0.014;
 /** Teintes des pavés : grès gris, plus ou moins chaud, plus ou moins clair. */
 const COBBLE_TONES = ['#a39c90', '#958f86', '#aea597', '#8c877f', '#9f9585', '#b3ab9e', '#857f76'];
@@ -34,6 +37,8 @@ const JOINT = 0.014;
 /** Hauteur d'un pavé au-dessus du sol : chacun la sienne. */
 const HEIGHT_MIN = 0.03;
 const HEIGHT_MAX = 0.044;
+/** Dessus du pavage (le plus haut des pavés) : le décor se pose à cette hauteur, jamais dedans. */
+export const PAVING_TOP = HEIGHT_MAX;
 /** Enfoncement dans le sol (évite un jour sous le pavé). */
 const SUNK = 0.006;
 /** Largeur de la lisière, côté herbe, où le pavage se défait ; part des pavés qui y manquent. */
@@ -83,13 +88,23 @@ const isBig = (column: number, row: number, r: number) => r % 2 === 0 && r < ROW
 /** Bloc posé à plat : son épaisseur (z local) devient la verticale. */
 const FLAT = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
 
+/** Emprise de la grille ; `wet` : cases de la rivière (river.ts), ni pavées ni meublées. */
+export interface PavedExtent {
+  width: number;
+  depth: number;
+  wet?: ReadonlySet<string>;
+  /** Têtes de pont et pied du ponton : pavés, mais laissés dégagés comme une rue. */
+  landings?: ReadonlySet<string>;
+}
+
 /**
- * Cases pavées ("x,z") : les cases vides au sol qui touchent un bâtiment,
- * diagonales comprises, et celles sous une arche.
+ * Rues ("x,z") : les cases vides au sol qui touchent un bâtiment, diagonales
+ * comprises, et celles sous une arche. Pavées comme le reste, mais le décor
+ * les laisse dégagées — comme la rivière, comptée ici.
  */
-export function pavedCells(lookup: CellLookup, { width, depth }: { width: number; depth: number }): Set<string> {
+export function streetCells(lookup: CellLookup, { width, depth, wet, landings }: PavedExtent): Set<string> {
   const builtAt = (x: number, z: number) => hasOccupiedCell(lookup, x, 0, z);
-  const paved = new Set<string>();
+  const streets = new Set<string>([...(wet ?? []), ...(landings ?? [])]);
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
       if (builtAt(x, z)) continue;
@@ -100,20 +115,31 @@ export function pavedCells(lookup: CellLookup, { width, depth }: { width: number
           nearBuilding = builtAt(x + dx, z + dz);
         }
       }
-      if (nearBuilding) paved.add(`${x},${z}`);
+      if (nearBuilding) streets.add(`${x},${z}`);
+    }
+  }
+  return streets;
+}
+
+/** Cases pavées ("x,z") : toutes les cases vides au sol de la grille, hors de la rivière. */
+export function pavedCells(lookup: CellLookup, { width, depth, wet }: PavedExtent): Set<string> {
+  const paved = new Set<string>();
+  for (let x = 0; x < width; x += 1) {
+    for (let z = 0; z < depth; z += 1) {
+      if (!hasOccupiedCell(lookup, x, 0, z) && !wet?.has(`${x},${z}`)) paved.add(`${x},${z}`);
     }
   }
   return paved;
 }
 
-/** La case est de l'herbe libre : ni pavée, ni bâtie, ni sous une arche (le décor s'y pose, propsParts.ts). */
-export function isGrassCell(lookup: CellLookup, paved: Set<string>, x: number, z: number): boolean {
-  return !paved.has(`${x},${z}`) && !hasOccupiedCell(lookup, x, 0, z) && !hasOccupiedCell(lookup, x, 1, z);
+/** La case reçoit du décor (propsParts.ts) : pavée, hors des rues — ni bâtie, ni sous une arche. */
+export function isYardCell(lookup: CellLookup, streets: Set<string>, x: number, z: number): boolean {
+  return !streets.has(`${x},${z}`) && !hasOccupiedCell(lookup, x, 0, z) && !hasOccupiedCell(lookup, x, 1, z);
 }
 
 export function pavingParts(
   lookup: CellLookup,
-  ground: { width: number; depth: number },
+  ground: PavedExtent,
   /** Terrain en pente : hauteur du sol autour de chaque case (absent : sol plat à y = 0). */
   groundOf?: (x: number, z: number) => HeightFn,
   /**
@@ -161,9 +187,15 @@ export function pavingParts(
       for (let j = 0; j < patches; j += 1) {
         const px = x0 + ((i + 0.5) * (x1 - x0)) / patches;
         const pz = z0 + ((j + 0.5) * (z1 - z0)) / patches;
+        // Lit de pose : détail fin avec les pavés. Au loin, une plaque à leur
+        // teinte moyenne, juste dessous (cachée de près par le lit), en tient lieu.
         const bedding = part(patchGeo, BEDDING_COLOR, { roughness: 1 }, xform([px, BEDDING_H / 2, pz]));
-        if (heightAt) bedding.matrix.premultiply(drapeMatrix(heightAt, px, pz));
-        parts.push(bedding);
+        const base = part(patchGeo, FAR_PAVING_COLOR, { roughness: 0.92 }, xform([px, BEDDING_H / 2 - 0.002, pz]));
+        if (heightAt) {
+          bedding.matrix.premultiply(drapeMatrix(heightAt, px, pz));
+          base.matrix.premultiply(drapeMatrix(heightAt, px, pz));
+        }
+        parts.push({ ...bedding, lod: 'detail' }, base);
       }
     }
 
@@ -230,7 +262,7 @@ export function pavingParts(
         // Couché sur la pente, autour du centre du pavé ENTIER : ses deux
         // moitiés (une par case) reçoivent exactement la même pose.
         if (heightAt) matrix.premultiply(drapeMatrix(heightAt, centreX, centreZ));
-        parts.push({ ...part(stoneBlockGeo(mask), tone, mat, matrix), rigidNormals: true });
+        parts.push({ ...part(stoneBlockGeo(mask), tone, mat, matrix), rigidNormals: true, lod: 'detail' });
       }
     }
 

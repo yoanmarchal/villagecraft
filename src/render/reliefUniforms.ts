@@ -5,8 +5,35 @@
 
 import * as THREE from 'three';
 import { WAVE_COUNT, type Relief } from './relief';
+import { BEND_COUNT, type River } from './river';
 
-export interface ReliefUniforms {
+/** Uniforms de la rivière (`RIVER_GLSL`, river.ts). */
+export interface RiverUniforms {
+  /** (demi-largeur — 0 : pas de rivière —, décalage, 1 si elle suit z). */
+  uRiver: { value: THREE.Vector3 };
+  /** Par méandre : (amplitude, nombre d'onde, phase). */
+  uRiverBends: { value: THREE.Vector3[] };
+}
+
+export const createRiverUniforms = (): RiverUniforms => ({
+  uRiver: { value: new THREE.Vector3() },
+  uRiverBends: { value: Array.from({ length: BEND_COUNT }, () => new THREE.Vector3()) },
+});
+
+/** Compile, ou non, la formule de la rivière (`VC_RIVER`) dans un matériau qui lit le relief ou l'usure du sol. */
+export function setRiverShader(material: THREE.Material, river: boolean): void {
+  if ('VC_RIVER' in (material.defines ?? {}) === river) return;
+  const { VC_RIVER: _removed, ...defines } = material.defines ?? {};
+  material.defines = river ? { ...defines, VC_RIVER: '' } : defines;
+  material.needsUpdate = true;
+}
+
+export function updateRiverUniforms(uniforms: RiverUniforms, river: River | null): void {
+  uniforms.uRiver.value.set(river?.half ?? 0, river?.offset ?? 0, river?.axis === 'z' ? 1 : 0);
+  uniforms.uRiverBends.value.forEach((bend, i) => bend.set(...(river?.bends[i] ?? [0, 0, 0])));
+}
+
+export interface ReliefUniforms extends RiverUniforms {
   /** (amplitude, rayon intérieur, rayon extérieur). */
   uRelief: { value: THREE.Vector3 };
   /** Par ondulation : (kx, kz, phase, amplitude). */
@@ -37,6 +64,7 @@ export function createReliefUniforms(): ReliefUniforms {
     uReliefWaves: { value: Array.from({ length: WAVE_COUNT }, () => new THREE.Vector4()) },
     uSculpt: { value: sculptTexture(null, 1) },
     uSculptMap: { value: new THREE.Vector2(0, 1) },
+    ...createRiverUniforms(),
   };
 }
 
@@ -46,6 +74,7 @@ export function updateReliefUniforms(uniforms: ReliefUniforms, relief: Relief): 
   uniforms.uSculpt.value.dispose();
   uniforms.uSculpt.value = sculptTexture(relief.sculpt?.heights ?? null, relief.sculpt?.n ?? 1);
   uniforms.uSculptMap.value.set(relief.sculpt?.half ?? 0, relief.sculpt?.n ?? 1);
+  updateRiverUniforms(uniforms, relief.river);
 }
 
 export function disposeReliefUniforms(uniforms: ReliefUniforms): void {

@@ -18,18 +18,19 @@ Screenshots need an app that has `window.villagecraft` (added with this server):
 
 ## Tools
 
-| Tool                 | What it does                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| `village_new`        | Empty village, or generated from a seed (same seed, same village); size 2–20.                    |
-| `village_load`       | Load a share link or code.                                                                       |
-| `village_describe`   | Height map, buildings, towers, arches, share link.                                               |
-| `village_build`      | Stack blocks on a column, like clicks.                                                           |
-| `village_build_rect` | Raise a rectangle to N storeys plus its roof (1×1 = a round tower).                              |
-| `village_demolish`   | Remove blocks from the top of a column.                                                          |
-| `village_sculpt`     | Raise or lower the ground under a cell.                                                          |
-| `village_clear`      | Remove every block.                                                                              |
-| `village_share_link` | Link that opens the village in the app.                                                          |
-| `village_screenshot` | Render the village (ambience, camera position / target, size) and return a PNG — up to a minute. |
+| Tool                 | What it does                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `village_new`        | Empty village, or generated from a seed (same seed, same village); size 2–20, with or without a river. |
+| `village_load`       | Load a share link or code.                                                                             |
+| `village_describe`   | Height map, buildings, towers, arches, share link.                                                     |
+| `village_build`      | Stack blocks on a column, like clicks.                                                                 |
+| `village_build_rect` | Raise a rectangle to N storeys plus its roof (1×1 = a round tower).                                    |
+| `village_demolish`   | Remove blocks from the top of a column.                                                                |
+| `village_sculpt`     | Raise or lower the ground under a cell.                                                                |
+| `village_river`      | Run a river through the village, or remove it.                                                         |
+| `village_clear`      | Remove every block.                                                                                    |
+| `village_share_link` | Link that opens the village in the app.                                                                |
+| `village_screenshot` | Render the village (ambience, camera position / target, size) and return a PNG — up to a minute.       |
 
 Coordinates: x and z from 0 to size − 1 (x east, z south), y up from the ground; the top block of a column becomes its roof. Camera coordinates are world units: the grid is centred on the origin, one cell = one unit.
 

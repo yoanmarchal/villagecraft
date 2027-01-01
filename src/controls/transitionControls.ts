@@ -4,5 +4,5 @@ import { registerStoreFolder } from './storeFolder';
 export const registerTransitionControls = (pane: Pane) =>
   registerStoreFolder(pane, {
     title: 'Transitions',
-    fields: [['blockTransitionEnabled', { label: 'Block pop-in' }]],
+    fields: [['blockTransitionEnabled', { label: 'block pop-in' }]],
   });

@@ -76,6 +76,19 @@ export interface Part {
    * `asObstacle` et walk/cellColliders.ts.
    */
   obstacle?: Obstacle;
+  /**
+   * Détail fin (pierres du parement, tuiles, ardoises, pavés, meubles) : rangé
+   * dans un groupe à part de son chunk, que la page masque au loin (voir
+   * VillageMeshes, `detailMinPixels`). Ce qu'il recouvre doit rester juste sans
+   * lui : une base à la couleur moyenne du détail, dessous.
+   */
+  lod?: 'detail';
+}
+
+/** Marque des parts comme détail fin, masqué au loin (voir `Part.lod`). */
+export function asDetail(parts: Part[]): Part[] {
+  for (const p of parts) p.lod = 'detail';
+  return parts;
 }
 
 /** Identité d'un obstacle : les parts qui la partagent sont englobés ensemble. */

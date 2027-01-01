@@ -29,8 +29,8 @@ export interface VillageDescription {
   /** Arches automatiques au-dessus des rues (cellules). */
   arches: number;
   /** Graine du relief et nombre de cases modelées à la main. */
-  terrain: { seed: number; sculpted: number };
-  /** Carte lisible : hauteurs en chiffres, `^` sous une arche, `.` libre ; et un résumé. */
+  terrain: { seed: number; sculpted: number; river: boolean };
+  /** Carte lisible : hauteurs en chiffres, `^` sous une arche, `~` rivière et berges, `.` libre ; et un résumé. */
   text: string;
 }
 
@@ -91,23 +91,29 @@ export function describeVillage(grid: VillageGrid): VillageDescription {
     }
   }
 
+  const river = grid.riverCells;
   const map = heights
     .map((row, z) =>
-      row.map((h, x) => (h > 0 ? (h > 9 ? '+' : String(h)) : archAbove.has(`${x},${z}`) ? '^' : '.')).join(' '),
+      row
+        .map((h, x) =>
+          h > 0 ? (h > 9 ? '+' : String(h)) : archAbove.has(`${x},${z}`) ? '^' : river.has(`${x},${z}`) ? '~' : '.',
+        )
+        .join(' '),
     )
     .map((line, z) => `${String(z).padStart(2)} ${line}`);
   const header = `   ${Array.from({ length: size }, (_, x) => String(x % 10)).join(' ')}   (x →, z ↓)`;
   const towers = buildings.reduce((sum, b) => sum + b.towers, 0);
   const summary =
     `${size}×${size} grid, ${blocks} blocks, ${buildings.length} building(s), ${towers} tower column(s), ` +
-    `${arches} arch cell(s). Digits = column height in blocks (the top block is the roof), ^ = arch over a lane.`;
+    `${arches} arch cell(s). Digits = column height in blocks (the top block is the roof), ^ = arch over a lane.` +
+    (river.size > 0 ? ' ~ = river and its banks: no street there, keep houses off it.' : '');
   return {
     gridSize: size,
     blocks,
     heights,
     buildings,
     arches,
-    terrain: { seed: grid.terrain.seed, sculpted: grid.terrain.sculpt.length },
+    terrain: { seed: grid.terrain.seed, sculpted: grid.terrain.sculpt.length, river: grid.terrain.river === true },
     text: [summary, header, ...map].join('\n'),
   };
 }

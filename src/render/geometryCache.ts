@@ -14,7 +14,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three-stdlib';
-import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type { CellFace, CornerRadii, HollowShape } from '../utils/cellUtils';
 import { FACE_ROTATION_Y, getRoundedRectContourPoints } from '../utils/cellUtils';
@@ -22,14 +22,14 @@ import type { Polygon } from '../utils/polygon';
 import { meters } from '../config/scale';
 
 /**
- * Borne du cache (LRU). Un village complet n'utilise que quelques centaines
- * de géométries, mais chaque cran d'un slider de forme (rayons, flèche…) en
+ * Borne du cache (LRU). Un village complet utilise jusqu'à ~1000 géométries
+ * (trop petite, la borne fait recalculer des coques en CSG à chaque clic), mais chaque cran d'un slider de forme (rayons, flèche…) en
  * crée de nouvelles : sans borne, le cache grossit indéfiniment pendant qu'on
  * les manipule. Les géométries du cache ne sont jamais rendues directement
  * (le merge copie leurs attributs), donc pas de ressource GPU à libérer :
  * les oublier suffit.
  */
-const MAX_CACHED_GEOMETRIES = 1500;
+export const MAX_CACHED_GEOMETRIES = 4000;
 
 // Map = ordre d'insertion : la première clé est la moins récemment utilisée.
 const cache = new Map<string, THREE.BufferGeometry>();
@@ -41,6 +41,8 @@ const cache = new Map<string, THREE.BufferGeometry>();
  * vives restent vives (normales différentes → sommets distincts).
  */
 function toIndexed(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  // Aplats de sol (`shadedQuads`) : déjà indexés, et la soudure coûterait plus que le reste.
+  if (geo.hasAttribute('shade')) return geo;
   const lean = new THREE.BufferGeometry();
   lean.setAttribute('position', geo.getAttribute('position'));
   lean.setAttribute('normal', geo.getAttribute('normal'));
@@ -74,6 +76,81 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 export function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   return getGeo(`box|${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
+}
+
+/** Boîte d'un assemblage : centre (x, y, z), puis cotes (largeur, hauteur, profondeur). */
+export type BoxSpec = readonly [x: number, y: number, z: number, w: number, h: number, d: number];
+
+/**
+ * Plusieurs boîtes en une seule géométrie (menuiserie d'une fenêtre, volet) :
+ * un part au lieu d'une dizaine, dans la construction comme dans la fusion.
+ */
+export function boxesGeo(boxes: readonly BoxSpec[]): THREE.BufferGeometry {
+  return getGeo(`boxes|${boxes.map((box) => box.map((v) => +v.toFixed(4)).join()).join(';')}`, () =>
+    mergeGeometries(boxes.map(([x, y, z, w, h, d]) => new THREE.BoxGeometry(w, h, d).translate(x, y, z))),
+  );
+}
+
+/** Aplat de sol : rectangle horizontal à la hauteur `y`, sa teinte multipliée par `shade`. */
+export type FloorPatch = readonly [x0: number, z0: number, x1: number, z1: number, y: number, shade: number];
+
+/** Rectangles horizontaux tournés vers le haut ; `corners` = 4 sommets [x, y, z, teinte] dans l'ordre du contour. */
+function shadedQuads(quads: Array<Array<readonly [number, number, number, number]>>): THREE.BufferGeometry {
+  const corners = quads.flat();
+  const geo = new THREE.BufferGeometry();
+  const set = (name: string, size: number, values: number[]) =>
+    geo.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+  set(
+    'position',
+    3,
+    corners.flatMap(([x, y, z]) => [x, y, z]),
+  );
+  set(
+    'normal',
+    3,
+    corners.flatMap(() => [0, 1, 0]),
+  );
+  // Lu par la fusion (mergeParts) : multiplie la couleur du part, sommet par sommet.
+  set(
+    'shade',
+    1,
+    corners.map(([, , , shade]) => shade),
+  );
+  geo.setIndex(quads.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k)));
+  return geo;
+}
+
+/** Motif de sol (joints et teintes des dalles ou des lames) : une géométrie par `key`, calculée au premier besoin. */
+export function floorPatchesGeo(key: string, patches: () => FloorPatch[]): THREE.BufferGeometry {
+  return getGeo(`patches|${key}`, () =>
+    shadedQuads(
+      patches().map(([x0, z0, x1, z1, y, shade]) => [
+        [x0, y, z0, shade],
+        [x0, y, z1, shade],
+        [x1, y, z1, shade],
+        [x1, y, z0, shade],
+      ]),
+    ),
+  );
+}
+
+/** Rectangle au sol [x0, z0, x1, z1]. */
+export type FloorRect = readonly [x0: number, z0: number, x1: number, z1: number];
+
+/** Ombre de contact : `shade` sous le meuble (`inner`), fondue jusqu'à la teinte du sol au bord de `outer`. */
+export function contactShadowGeo(inner: FloorRect, outer: FloorRect, shade: number): THREE.BufferGeometry {
+  return getGeo(`contact|${[...inner, ...outer].map(r3).join()}|${shade}`, () => {
+    const ring = ([x0, z0, x1, z1]: FloorRect, value: number) =>
+      [
+        [x0, 0, z0, value],
+        [x0, 0, z1, value],
+        [x1, 0, z1, value],
+        [x1, 0, z0, value],
+      ] as const;
+    const a = ring(inner, shade);
+    const b = ring(outer, 1);
+    return shadedQuads([[...a], ...[0, 1, 2, 3].map((i) => [b[i], b[(i + 1) % 4], a[(i + 1) % 4], a[i]])]);
+  });
 }
 
 /**
@@ -476,6 +553,15 @@ export function hollowShellGeo(
   });
 }
 
+/** Clé du contour intérieur d'une cellule creuse et de sa trémie : ce qui découpe un sol ou un plafond. */
+export function hollowKey(radii: CornerRadii, { sides, pillars }: HollowShape, hole?: Polygon): string {
+  const sidesKey = (['front', 'back', 'left', 'right'] as const).map((f) => sides[f][0]).join('');
+  const pillarsKey = (['backLeft', 'backRight', 'frontLeft', 'frontRight'] as const)
+    .map((c) => (pillars[c] ? 1 : 0))
+    .join('');
+  return `${radiiKey(radii)}|${sidesKey}|${pillarsKey}|${polygonKey(hole)}`;
+}
+
 /**
  * Nappe horizontale épousant l'intérieur d'une coque creuse (contour arrondi
  * des tours, piliers d'angle compris), arrêtée pile au bord de la cellule
@@ -489,13 +575,7 @@ export function hollowSheetGeo(
   thickness: number,
   hole?: Polygon,
 ): THREE.BufferGeometry {
-  const { sides, pillars } = shape;
-  const sidesKey = (['front', 'back', 'left', 'right'] as const).map((f) => sides[f][0]).join('');
-  const pillarsKey = (['backLeft', 'backRight', 'frontLeft', 'frontRight'] as const)
-    .map((c) => (pillars[c] ? 1 : 0))
-    .join('');
-  const key = `sheet|${radiiKey(radii)}|${sidesKey}|${pillarsKey}|${r3(thickness)}|${polygonKey(hole)}`;
-  return getGeo(key, () => {
+  return getGeo(`sheet|${hollowKey(radii, shape, hole)}|${r3(thickness)}`, () => {
     const geo = verticalPrism(innerSectionXZ(shape, radii, 0.5), 0, thickness, hole ? [hole] : []);
     geo.computeVertexNormals();
     return geo;

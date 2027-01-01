@@ -24,6 +24,21 @@ describe('encodeVillage / decodeVillage', () => {
     expect(decodeVillage(encodeVillage(village))).toEqual(village);
   });
 
+  it('garde plus de 255 cases modelées', () => {
+    const sculpt: Array<[number, number, number]> = [];
+    for (let z = 0; z < 20; z += 1) for (let x = 0; x < 20; x += 1) sculpt.push([x, z, 1]);
+    const village: SavedVillage = { gridSize: 20, blocks: [[1, 0, 1]], terrain: { seed: 5, sculpt } };
+    expect(decodeVillage(encodeVillage(village))).toEqual(village);
+  });
+
+  it('garde la rivière, et ne change pas le code des villages qui n’en ont pas', () => {
+    const dry = { seed: 9, sculpt: [[1, 2, -3]] as Array<[number, number, number]> };
+    const village: SavedVillage = { gridSize: 5, blocks: [[1, 0, 1]], terrain: { ...dry, river: true } };
+    expect(decodeVillage(encodeVillage(village))).toEqual(village);
+    const code = encodeVillage({ ...village, terrain: dry });
+    expect(atob(code.replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0)).toBe(2);
+  });
+
   it('gère un village vide', () => {
     expect(decodeVillage(encodeVillage({ gridSize: 3, blocks: [] }))).toEqual({
       gridSize: 3,

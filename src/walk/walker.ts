@@ -20,6 +20,7 @@ import {
   RUN_SPEED,
   SPEED_RESPONSE,
   STEP_HEIGHT,
+  WADE_DEPTH,
   WALK_SPEED,
   WALKER_HEIGHT,
   WALKER_RADIUS,
@@ -113,7 +114,15 @@ function moveAxis(world: WalkWorld, position: Vec3, axis: 0 | 2, delta: number, 
   const next: Vec3 = [position[0], position[1], position[2]];
   next[axis] += delta;
   const solids = nearby(world, next[0], next[2], 0);
-  const stand = canStep ? Math.max(next[1], supportHeight(world, next[0], next[1], next[2], solids)) : next[1];
+  const floor = supportHeight(world, next[0], next[1], next[2], solids);
+  // Trop profond, sauf pour regagner la rive (tombé à l'eau d'un parapet).
+  if (
+    world.waterAt &&
+    floor < world.waterAt(next[0], next[2]) - WADE_DEPTH &&
+    floor <= supportHeight(world, position[0], position[1], position[2], nearby(world, position[0], position[2], 0))
+  )
+    return false;
+  const stand = canStep ? Math.max(next[1], floor) : next[1];
   let limit = next[axis];
   let blocked = false;
   for (const box of solids) {
@@ -240,6 +249,7 @@ function searchSpawn(world: WalkWorld, x: number, z: number, step: number, maxRi
       const pz = z + j * step;
       if (Math.hypot(px, pz) > world.reach) continue;
       const py = world.groundAt(px, pz);
+      if (world.waterAt && py < world.waterAt(px, pz)) continue;
       if (isFree(world, px, py, pz, margin)) return [px, py, pz] as Vec3;
     }
   }

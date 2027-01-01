@@ -10,13 +10,14 @@ const MOUSE_HINTS: Array<[string, string]> = [
   ['Narrow lane', 'an arch spans it between tall houses'],
   ['Drag · scroll', 'orbit · zoom'],
   ['F', 'walk through the village (first person)'],
+  ['Tab, then arrows', 'choose a cell; Enter builds, Delete demolishes'],
   ['Ctrl+Z / Ctrl+Y', 'undo / redo'],
   ['Ctrl+O', 'advanced settings'],
 ];
 
 const TOUCH_HINTS: Array<[string, string]> = [
-  ['Tap', 'build — or demolish with the pick tool'],
-  ['Hill · hollow tools', 'tap to raise or lower the ground'],
+  ['Tap', 'use the selected tool: build, demolish…'],
+  ['Raise · Lower', 'shape the ground'],
   ['Drag', 'orbit the camera'],
   ['Pinch', 'zoom'],
 ];
@@ -31,7 +32,7 @@ export function HintCard() {
   return (
     <aside className="hint-card" aria-label="Controls">
       <header className="hint-card__header">
-        <h1 className="hint-card__title">VillageCraft</h1>
+        <h2 className="hint-card__title">VillageCraft</h2>
         <button type="button" className="icon-button" aria-label="Close help" title="Close" onClick={dismiss}>
           <CloseIcon />
         </button>

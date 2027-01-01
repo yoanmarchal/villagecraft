@@ -31,3 +31,14 @@ export function shades<T extends Record<string, number>>(base: string, deltas: T
   }
   return result;
 }
+
+/** Mélange de deux couleurs hex (`t` = 0 : `a`, 1 : `b`). */
+export function mixColors(a: string, b: string, t: number): string {
+  const channel = (i: number) => {
+    const [from, to] = [a, b].map((color) => parseInt(color.slice(1 + i * 2, 3 + i * 2), 16));
+    return Math.round(from + (to - from) * t)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}

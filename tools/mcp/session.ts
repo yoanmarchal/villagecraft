@@ -43,8 +43,9 @@ export class VillageSession {
   }
 
   /** Nouveau village vide, ou généré avec une graine (même graine → même village). */
-  reset(size: number, seed?: number | null): void {
+  reset(size: number, seed?: number | null, river = false): void {
     this.grid = VillageSession.emptyGrid(size);
+    this.grid.setRiver(river);
     if (seed !== undefined && seed !== null) this.grid.generateTerrain(size, seed);
   }
 
@@ -114,6 +115,14 @@ export class VillageSession {
   sculpt(x: number, z: number, steps: number): boolean {
     this.checkColumn(x, z);
     return this.grid.sculptTerrain(x, z, steps);
+  }
+
+  /** Fait passer une rivière dans le village, ou la retire ; rend le nombre de colonnes emportées par son lit. */
+  setRiver(river: boolean): number {
+    const columns = () => new Set(this.grid.exportBlocks().map(([x, , z]) => `${x},${z}`)).size;
+    const before = columns();
+    this.grid.setRiver(river);
+    return before - columns();
   }
 
   clear(): void {

@@ -1,29 +1,44 @@
 import { OrbitControls } from '@react-three/drei';
-import { sceneBridge } from '../api/sceneBridge';
-import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, Color, type DirectionalLight, type Vector3 } from 'three';
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Color, MathUtils, type DirectionalLight } from 'three';
 import { useShallow } from 'zustand/react/shallow';
-import type { GridCell } from '../types';
+import { BlockType, type GridCell } from '../types';
 import { VillageMeshes } from './VillageMeshes';
 import { PlacementPreview } from './PlacementPreview';
 import { SkyDome } from './SkyDome';
+import { wearMap } from '../render/grass';
 import { Terrain } from './Terrain';
-import { TERRAIN_FINE_STEP } from '../render/terrainMesh';
+import { Water } from './Water';
+import { riverCells, waterLevelAt } from '../render/river';
 import { Trees } from './Trees';
 import { WalkControls } from './WalkControls';
+import { CameraFloor } from './CameraFloor';
+import { GestureTracker, type GestureState } from './GestureTracker';
+import { QualityGovernor } from './QualityGovernor';
+import { QUALITY_LEVELS } from '../render/qualityBudget';
+import { isTouchOnly } from '../utils/device';
+import { GridLines } from './GridLines';
+import { CameraBridge, ScreenshotBridge } from './SceneBridges';
 import { createBoxWorld } from '../walk/walkWorld';
 import { treeTrunkBoxes } from '../walk/treeColliders';
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { ColorGrade } from './ColorGrade';
+import { Brush } from './Brush';
+import { Ink } from './Ink';
+import { PaperGrain } from './PaperGrain';
 import { ToneMappingMode } from 'postprocessing';
 import { useControlStore, type ControlState } from '../store/controlStore';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useUiStore } from '../store/uiStore';
 import { GRID_HEIGHT, initialCameraScale, sceneScale, shadowCameraHalfSize } from '../config/gridConfig';
 import { raycastVoxels, targetColumn } from '../utils/voxelRaycast';
 import { createGround, raycastGround } from '../render/ground';
-import { groundHeight, scatterTrees } from '../render/landscape';
-import { isFlatRelief, reliefBound, reliefFor, reliefHeight, type Relief } from '../render/relief';
+import { groundHeight, scatterTrees, scatterUndergrowth } from '../render/landscape';
+import { isFlatRelief, reliefBound, reliefFor } from '../render/relief';
+import { requestShadowUpdate } from '../render/shadowRefresh';
+import { streetLightMap, updateStreetLight } from '../render/streetLight';
+import { paintLight } from '../render/paint/paintLight';
+import { paintUniforms } from '../render/paint/toneGlsl';
 import type { TerrainShape } from '../terrainShape';
 
 // Chargé seulement quand le moniteur est activé (Debug) : hors du bundle initial.
@@ -32,6 +47,18 @@ const Perf = lazy(() => import('r3f-perf').then((module) => ({ default: module.P
 /** Étalonnage appliqué après le tone mapping AgX (voir ColorGrade). */
 const GRADE_CONTRAST = 1.22;
 const GRADE_SATURATION = 1.16;
+/** Style peint : l'occlusion, grise, salit les lavis — elle ne fait plus qu'ancrer les volumes. */
+const PAINTED_AO = 0.4;
+/** Les tons du style peint sont déjà choisis : l'étalonnage les pousse moins. */
+const PAINTED_GRADE = { contrast: 1.16, saturation: 0.98 };
+/** Une peinture n'a ni objectif ni halo : bloom et vignette réduits. */
+const PAINTED_BLOOM = 0.6;
+const PAINTED_VIGNETTE = 0.5;
+/** La nuit peinte a déjà ses bleus (paintLight.ts) : la vision nocturne les grisait. */
+const PAINTED_NIGHT = 0.3;
+const PAPER_STRENGTH = 0.13;
+/** Pierre éclairée qui renvoie sa lumière dans les rues (skyLightColors). */
+const STONE_BOUNCE = '#c9b594';
 
 // Vue assez basse pour montrer l'horizon et le ciel dès l'arrivée.
 const BASE_CAMERA_POSITION: [number, number, number] = [11, 8, 15];
@@ -58,64 +85,27 @@ const CLICK_MAX_DRAG_PX = 5;
  * plan, même quand il passe au ras d'une tour en bord de grille.
  */
 const CLICK_PLANE_SIZE = 1000;
-/** Garde de la caméra au-dessus du terrain. */
-const CAMERA_CLEARANCE = 0.4;
-
-/**
- * Quadrillage discret de la grille, drapé sur le terrain : ses sommets sont
- * ceux de la maille fine du terrain (Terrain.tsx), les lignes suivent donc
- * exactement la surface, juste au-dessus de l'herbe (évite le z-fighting).
- */
-function GridLines({ width, depth, relief }: { width: number; depth: number; relief: Relief }) {
-  const geometry = useMemo(() => {
-    const points: number[] = [];
-    const line = (count: number, length: number, at: (index: number, along: number) => [number, number]) => {
-      const steps = Math.round(length / TERRAIN_FINE_STEP);
-      for (let index = 0; index <= count; index += 1) {
-        for (let s = 0; s < steps; s += 1) {
-          for (const along of [s, s + 1]) {
-            const [x, z] = at(index, (along * length) / steps);
-            points.push(x, reliefHeight(x, z, relief) + 0.004, z);
-          }
-        }
-      }
-    };
-    line(width, depth, (index, along) => [index - width / 2, along - depth / 2]);
-    line(depth, width, (index, along) => [along - width / 2, index - depth / 2]);
-    const lines = new BufferGeometry();
-    lines.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
-    return lines;
-  }, [width, depth, relief]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-
-  return (
-    <lineSegments geometry={geometry}>
-      <lineBasicMaterial color="#000000" transparent opacity={0.08} depthWrite={false} />
-    </lineSegments>
-  );
-}
-
-/**
- * Le terrain n'est plus plat sous la caméra : après OrbitControls (priorité
- * −1), on la remonte si elle passerait sous le sol.
- */
-function CameraFloor({ heightAt }: { heightAt: (x: number, z: number) => number }) {
-  useFrame(({ camera }) => {
-    const floor = heightAt(camera.position.x, camera.position.z) + CAMERA_CLEARANCE;
-    if (camera.position.y < floor) camera.position.y = floor;
-  });
-  return null;
-}
 
 /**
  * Lumière du ciel (hémisphérique) : le dessus des volumes prend la teinte du
  * ciel, le dessous celle du sol éclairé — des ombres bleutées et des débords
  * de toit réchauffés par le rebond, là où une ambiante uniforme aplatit tout.
+ * Dans une rue, ce rebond vient surtout des murs et des pavés, pas de l'herbe :
+ * une part de pierre claire l'empêche de verdir et réchauffe l'ombre.
  */
 function skyLightColors(ambientColor: string, skyTopColor: string, groundColor: string, sunColor: string) {
-  const sky = new Color(ambientColor).lerp(new Color(skyTopColor), 0.45);
-  const bounce = new Color(groundColor).multiply(new Color(sunColor)).multiplyScalar(0.55);
+  const sky = new Color(ambientColor).lerp(new Color(skyTopColor), 0.3);
+  const bounce = new Color(groundColor)
+    .lerp(new Color(STONE_BOUNCE), 0.4)
+    .multiply(new Color(sunColor))
+    .multiplyScalar(0.55);
   return { sky, bounce };
+}
+
+/** 1 quand le zénith est noir, 0 le jour : même seuil que les étoiles (SkyDome). */
+function nightAmount(skyTopColor: string): number {
+  const { r, g, b } = new Color(skyTopColor);
+  return 1 - MathUtils.smoothstep(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.015, 0.09);
 }
 
 /** Exposition du tone mapping : réglage impératif du renderer → frame à demander. */
@@ -129,44 +119,6 @@ function Exposure({ value }: { value: number }) {
     gl.toneMappingExposure = value;
     invalidate();
   }, [gl, value, invalidate]);
-  return null;
-}
-
-/** Pointeurs enfoncés, et si le geste en cours en a compté plusieurs (pinch). */
-interface GestureState {
-  active: Set<number>;
-  multiTouch: boolean;
-}
-
-/**
- * Suit les pointeurs enfoncés sur le canvas, en phase de capture sur
- * `window` : passe avant les handlers R3F, et voit aussi les pointerup
- * capturés par OrbitControls. Un geste à plusieurs doigts (pinch) n'est
- * jamais un tap, même si l'un des doigts se relève là où il s'est posé.
- */
-function GestureTracker({ gesture }: { gesture: RefObject<GestureState> }) {
-  const gl = useThree((state) => state.gl);
-
-  useEffect(() => {
-    const root = gl.domElement.parentElement ?? gl.domElement;
-    const onDown = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !root.contains(event.target)) return;
-      const state = gesture.current;
-      if (state.active.size === 0) state.multiTouch = false;
-      state.active.add(event.pointerId);
-      if (state.active.size > 1) state.multiTouch = true;
-    };
-    const onUp = (event: PointerEvent) => gesture.current.active.delete(event.pointerId);
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('pointerup', onUp, true);
-    window.addEventListener('pointercancel', onUp, true);
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onUp, true);
-    };
-  }, [gl, gesture]);
-
   return null;
 }
 
@@ -191,60 +143,6 @@ interface VoxelSceneProps {
   getNextPlacementY: (x: number, z: number, minimumY: number) => number | null;
   /** Y du bloc que la démolition retirerait dans la colonne (null si vide). */
   getRemovalY: (x: number, z: number) => number | null;
-}
-
-/**
- * Expose à l'UI une capture PNG du canvas. `advance()` rend une frame de
- * façon synchrone (post-processing compris) : le buffer est donc encore
- * valide au moment de `toDataURL`, sans `preserveDrawingBuffer` (coûteux).
- */
-function ScreenshotBridge() {
-  const gl = useThree((state) => state.gl);
-  const advance = useThree((state) => state.advance);
-
-  useEffect(() => {
-    const { setCaptureScreenshot } = useUiStore.getState();
-    setCaptureScreenshot(() => {
-      advance(performance.now());
-      return gl.domElement.toDataURL('image/png');
-    });
-    return () => setCaptureScreenshot(null);
-  }, [gl, advance]);
-
-  return null;
-}
-
-/**
- * Caméra pilotable par l'API (window.villagecraft) : position et point visé,
- * lus et posés à travers OrbitControls (makeDefault), qui garde la main.
- */
-function CameraBridge() {
-  const camera = useThree((state) => state.camera);
-  const controls = useThree((state) => state.controls) as unknown as {
-    target: Vector3;
-    update: () => void;
-  } | null;
-  const invalidate = useThree((state) => state.invalidate);
-
-  useEffect(() => {
-    sceneBridge.getCamera = () => ({
-      position: camera.position.toArray(),
-      target: controls ? controls.target.toArray() : [0, 0, 0],
-    });
-    sceneBridge.setCamera = ({ position, target }) => {
-      if (position) camera.position.set(...position);
-      if (target && controls) controls.target.set(...target);
-      if (controls) controls.update();
-      else camera.lookAt(...(target ?? [0, 0, 0]));
-      invalidate();
-    };
-    return () => {
-      sceneBridge.getCamera = null;
-      sceneBridge.setCamera = null;
-    };
-  }, [camera, controls, invalidate]);
-
-  return null;
 }
 
 const selectLighting = (state: ControlState) => ({
@@ -277,6 +175,7 @@ const selectCamera = (state: ControlState) => ({
 });
 
 const selectPostFx = (state: ControlState) => ({
+  renderStyle: state.renderStyle,
   aoEnabled: state.aoEnabled,
   aoIntensity: state.aoIntensity,
   aoRadius: state.aoRadius,
@@ -321,6 +220,13 @@ export function VoxelScene({
   useEffect(() => {
     sunRef.current?.shadow.camera.updateProjectionMatrix();
   }, [shadowHalf]);
+  // Sans dépendances, exprès : lumière, arbres ou relief, tout changement de la
+  // scène passe par un rendu d'ici — jamais les mouvements de la caméra.
+  useLayoutEffect(requestShadowUpdate);
+  // Budget d'image (qualityBudget.ts) : un téléphone part un cran plus bas, puis on mesure.
+  const [startLevel] = useState(() => (isTouchOnly() ? 1 : 0));
+  const [qualityLevel, setQualityLevel] = useState(startLevel);
+  const quality = QUALITY_LEVELS[qualityLevel];
   const showPerfMonitor = useControlStore((state) => state.showPerfMonitor);
   const {
     ambientIntensity,
@@ -336,6 +242,7 @@ export function VoxelScene({
     useControlStore(useShallow(selectSkyFog));
   const { dampingFactor, maxPolarAngle, minDistance, maxDistance } = useControlStore(useShallow(selectCamera));
   const {
+    renderStyle,
     aoEnabled,
     aoIntensity,
     aoRadius,
@@ -353,6 +260,20 @@ export function VoxelScene({
     () => skyLightColors(ambientColor, skyTopColor, groundColor, directionalColor),
     [ambientColor, skyTopColor, groundColor, directionalColor],
   );
+  const painted = renderStyle === 'painted';
+  const inked = painted && quality.ink;
+  const brushed = painted && quality.brush;
+  useLayoutEffect(() => {
+    const { sun, shade } = paintLight({
+      ambientIntensity,
+      ambientColor,
+      directionalIntensity,
+      directionalColor,
+      directionalPosition,
+    });
+    paintUniforms.uPaintSun.value.copy(sun);
+    paintUniforms.uPaintShade.value.copy(shade);
+  }, [ambientIntensity, ambientColor, directionalIntensity, directionalColor, directionalPosition]);
   // Paysage : sans colline partout où la caméra peut orbiter, visible jusqu'au bout du brouillard.
   const flatRadius = maxDistance * scale + 4;
   const landscapeReach = Math.max(fogFar * scale, flatRadius + 20);
@@ -366,28 +287,55 @@ export function VoxelScene({
   // génération, le nouveau terrain s'affichait sous l'ancien village).
   const [shownRelief, setShownRelief] = useState(relief);
   const ground = useMemo(() => createGround(cells, toWorldPosition, relief), [cells, toWorldPosition, relief]);
-  const cameraFloor = useMemo(
+  const wear = useMemo(() => {
+    const built = new Set(cells.filter(({ y }) => y === 0).map(({ x, z }) => `${x},${z}`));
+    return wearMap(
+      (x, z) => built.has(`${x},${z}`),
+      gridWidth,
+      gridDepth,
+      riverCells(relief.river, gridWidth, gridDepth),
+    );
+  }, [cells, gridWidth, gridDepth, relief]);
+  const streetLight = useMemo(() => {
+    const footprint = cells.filter(({ y }) => y === 0);
+    const built = new Set(footprint.map(({ x, z }) => `${x},${z}`));
+    const windows = footprint
+      .filter(({ type }) => type === BlockType.WallWithWindow)
+      .map(({ x, z }) => {
+        const [worldX, , worldZ] = toWorldPosition(x, 0, z);
+        return { x, z, lift: ground.baseAt(x, z) - ground.heightAt(worldX, worldZ) };
+      });
+    return streetLightMap((x, z) => built.has(`${x},${z}`), windows, gridWidth, gridDepth);
+  }, [cells, ground, toWorldPosition, gridWidth, gridDepth]);
+  useLayoutEffect(() => updateStreetLight(streetLight), [streetLight]);
+  const landAt = useMemo(
     () => (x: number, z: number) => groundHeight(x, z, flatRadius, shownRelief),
     [flatRadius, shownRelief],
   );
+  const waterAt = useMemo(() => (x: number, z: number) => waterLevelAt(shownRelief.river, x, z), [shownRelief]);
+  const cameraFloor = useMemo(() => (x: number, z: number) => Math.max(landAt(x, z), waterAt(x, z)), [landAt, waterAt]);
   // Monde de collision du promeneur : les volumes livrés par le worker avec
-  // le village affiché (walk/cellColliders.ts), seulement en promenade.
-  const [colliders, setColliders] = useState<Float32Array>(() => new Float32Array(0));
-  // Troncs d'arbres : les mêmes que Trees (scatterTrees, déterministe).
+  // le village affiché (walk/cellColliders.ts). Le worker ne les construit
+  // qu'en mode Explorer : en entrant en promenade, on attend cette livraison.
+  const [colliders, setColliders] = useState<Float32Array | null>(null);
+  // Troncs d'arbres et rochers : les mêmes que Trees (semis déterministes).
   const trunks = useMemo(
     () =>
       walking
-        ? treeTrunkBoxes(scatterTrees(Math.max(gridWidth, gridDepth), flatRadius, landscapeReach, shownRelief))
+        ? treeTrunkBoxes([
+            ...scatterTrees(Math.max(gridWidth, gridDepth), flatRadius, landscapeReach, shownRelief),
+            ...scatterUndergrowth(Math.max(gridWidth, gridDepth), flatRadius, shownRelief),
+          ])
         : [],
     [walking, gridWidth, gridDepth, flatRadius, landscapeReach, shownRelief],
   );
   const walkWorld = useMemo(() => {
-    if (!walking) return null;
+    if (!walking || !colliders) return null;
     const boxes = new Float32Array(colliders.length + trunks.length);
     boxes.set(colliders);
     boxes.set(trunks, colliders.length);
-    return createBoxWorld(boxes, cameraFloor, flatRadius);
-  }, [walking, colliders, trunks, cameraFloor, flatRadius]);
+    return createBoxWorld(boxes, landAt, flatRadius, waterAt);
+  }, [walking, colliders, trunks, landAt, waterAt, flatRadius]);
 
   // N8AO (~85 kB gzip) n'est chargé qu'une fois l'effet activé. Pas de
   // React.lazy + Suspense ici : l'EffectComposer ne recalcule ses passes que
@@ -406,7 +354,7 @@ export function VoxelScene({
       cancelled = true;
     };
   }, [aoEnabled, AmbientOcclusion]);
-  const showAo = aoEnabled && AmbientOcclusion !== null;
+  const showAo = aoEnabled && quality.ambientOcclusion && AmbientOcclusion !== null;
 
   // Position écran du pointerdown : le clic gauche/droit glissé sert aussi à
   // OrbitControls (rotation/pan), on n'agit donc qu'au pointerup, et
@@ -507,7 +455,7 @@ export function VoxelScene({
       // continu (~200 frames/s pour une scène immobile) : à couper avant de
       // profiler (son libellé le dit, voir debugControls.ts).
       frameloop={showPerfMonitor ? 'always' : 'demand'}
-      dpr={[1, 2]}
+      dpr={[1, quality.dpr]}
       camera={{ position: cameraPosition, fov: 45, near: 0.1, far: 1000 }}
       gl={{ antialias: true }}
       onContextMenu={(event) => event.preventDefault()}
@@ -518,6 +466,7 @@ export function VoxelScene({
         sunPosition={directionalPosition}
         sunColor={directionalColor}
         sunIntensity={directionalIntensity}
+        painted={painted}
       />
       <Exposure value={exposure} />
       <fog attach="fog" args={[fogColor, fogNear * scale, fogFar * scale]} />
@@ -547,18 +496,37 @@ export function VoxelScene({
       <ScreenshotBridge />
       <CameraBridge />
       <GestureTracker gesture={gestureRef} />
+      {/* Mesure refaite à chaque style : ils ne coûtent pas pareil, et la bascule elle-même est lente. */}
+      <QualityGovernor key={renderStyle} startLevel={startLevel} onLevel={setQualityLevel} />
       <Terrain
         grassColor={groundColor}
         roughness={groundRoughness}
         flatRadius={flatRadius}
         reach={landscapeReach}
         relief={shownRelief}
+        gridWidth={gridWidth}
+        gridDepth={gridDepth}
+        wear={wear}
+        tufts={quality.tufts}
+        painted={painted}
       />
+      {shownRelief.river && (
+        <Water
+          river={shownRelief.river}
+          relief={shownRelief}
+          reach={landscapeReach}
+          skyTop={skyTopColor}
+          skyHorizon={skyHorizonColor}
+          painted={painted}
+        />
+      )}
       <Trees
         gridSize={Math.max(gridWidth, gridDepth)}
         flatRadius={flatRadius}
         reach={landscapeReach}
         relief={shownRelief}
+        shadowHalf={shadowHalf}
+        painted={painted}
       />
       <GridLines width={gridWidth} depth={gridDepth} relief={shownRelief} />
       {walkWorld ? <WalkControls world={walkWorld} /> : <CameraFloor heightAt={cameraFloor} />}
@@ -585,6 +553,7 @@ export function VoxelScene({
         gridDepth={gridDepth}
         relief={relief}
         onPresent={setShownRelief}
+        explore={walking}
         onColliders={setColliders}
       />
       <PlacementPreview
@@ -612,16 +581,24 @@ export function VoxelScene({
           le renderbuffer MSAA reste en DEPTH24 alors que la texture est en
           DEPTH32F, et la résolution MSAA (blitFramebuffer) échoue à chaque
           frame sur les pilotes stricts (Metal/macOS) : GL_INVALID_OPERATION. */}
-      <EffectComposer key={showAo ? 'ao' : 'plain'}>
+      <EffectComposer key={`${showAo ? 'ao' : 'plain'}${inked ? '-ink' : ''}${brushed ? '-brush' : ''}`}>
         {/* Occlusion ambiante en premier : elle doit assombrir la scène avant
             que bloom/vignette ne s'appliquent. */}
-        {showAo && AmbientOcclusion ? <AmbientOcclusion intensity={aoIntensity} radius={aoRadius} /> : <></>}
+        {showAo && AmbientOcclusion ? (
+          <AmbientOcclusion intensity={painted ? aoIntensity * PAINTED_AO : aoIntensity} radius={aoRadius} />
+        ) : (
+          <></>
+        )}
+        {/* Avant le bloom : une fenêtre allumée déborde sur le trait, pas l'inverse. */}
+        {brushed ? <Brush /> : <></>}
+        {inked ? <Ink /> : <></>}
         {bloomEnabled ? (
           <Bloom
             mipmapBlur
             luminanceThreshold={bloomLuminanceThreshold}
             luminanceSmoothing={bloomLuminanceSmoothing}
             height={bloomHeight}
+            intensity={painted ? PAINTED_BLOOM : 1}
           />
         ) : (
           <></>
@@ -631,9 +608,23 @@ export function VoxelScene({
             l'étalonnage et la finition. Le grain passe après : ajouté avant,
             en HDR, il ressortait en points blancs dans les ombres de nuit. */}
         <ToneMapping mode={ToneMappingMode.AGX} />
-        <ColorGrade contrast={GRADE_CONTRAST} saturation={GRADE_SATURATION} />
-        {noiseOpacity > 0 ? <Noise opacity={noiseOpacity} /> : <></>}
-        <Vignette eskil={false} offset={vignetteOffset} darkness={vignetteDarkness} />
+        <ColorGrade
+          contrast={painted ? PAINTED_GRADE.contrast : GRADE_CONTRAST}
+          saturation={painted ? PAINTED_GRADE.saturation : GRADE_SATURATION}
+          night={nightAmount(skyTopColor) * (painted ? PAINTED_NIGHT : 1)}
+        />
+        {noiseOpacity <= 0 ? (
+          <></>
+        ) : painted ? (
+          <PaperGrain strength={PAPER_STRENGTH} />
+        ) : (
+          <Noise opacity={noiseOpacity} />
+        )}
+        <Vignette
+          eskil={false}
+          offset={vignetteOffset}
+          darkness={painted ? vignetteDarkness * PAINTED_VIGNETTE : vignetteDarkness}
+        />
       </EffectComposer>
     </Canvas>
   );

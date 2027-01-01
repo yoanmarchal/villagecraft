@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxGeo, geometryCacheSize } from './geometryCache';
+import { boxGeo, geometryCacheSize, MAX_CACHED_GEOMETRIES } from './geometryCache';
 
 describe('geometryCache', () => {
   it('partage la même géométrie pour les mêmes paramètres', () => {
@@ -13,7 +13,7 @@ describe('geometryCache', () => {
       if (i % 100 === 0) boxGeo(0.123, 0.456, 0.789); // toujours "chaude"
     }
 
-    expect(geometryCacheSize()).toBeLessThanOrEqual(1500);
+    expect(geometryCacheSize()).toBeLessThanOrEqual(MAX_CACHED_GEOMETRIES);
     expect(boxGeo(0.123, 0.456, 0.789)).toBe(hot);
   });
 });

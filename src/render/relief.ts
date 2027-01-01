@@ -20,6 +20,7 @@
  * taille de la grille, de l'amplitude réglée et de la forme du terrain.
  */
 
+import { RIVER_BED, RIVER_GLSL, riverFor, riverHeight, type River } from './river';
 import { DEFAULT_TERRAIN, type SculptEntry, type TerrainShape } from '../terrainShape';
 import { seededRandom } from '../utils/noise';
 
@@ -52,6 +53,8 @@ export interface Relief {
   waves: readonly Wave[];
   /** Modelage à la main, ou null s'il n'y en a pas. */
   sculpt: SculptField | null;
+  /** Rivière qui traverse le village, ou null. */
+  river: River | null;
 }
 
 /** Ondulations de base : amplitude (unités), longueur d'onde (unités), direction et phase (radians). */
@@ -85,7 +88,7 @@ export function wavesFor(seed: number): Wave[] {
 }
 
 /** Terrain plat (tests, réglage à 0 sans modelage). */
-export const FLAT_RELIEF: Relief = { amplitude: 0, inner: 1, outer: 2, waves: wavesFor(0), sculpt: null };
+export const FLAT_RELIEF: Relief = { amplitude: 0, inner: 1, outer: 2, waves: wavesFor(0), sculpt: null, river: null };
 
 /** Largeur (unités) de la couronne où les ondulations s'éteignent autour du village. */
 const FADE_WIDTH = 8;
@@ -148,25 +151,33 @@ function sculptHeight(field: SculptField, x: number, z: number): number {
  */
 export function reliefFor(gridSize: number, amplitude: number, shape: TerrainShape = DEFAULT_TERRAIN): Relief {
   const sculpt = bakeSculpt(gridSize, shape.sculpt);
-  if (!(amplitude > 0) && !sculpt) return FLAT_RELIEF;
+  const river = riverFor(gridSize, shape);
+  if (!(amplitude > 0) && !sculpt && !river) return FLAT_RELIEF;
   const inner = (gridSize / 2) * Math.SQRT2 + 2;
-  return { amplitude: Math.max(0, amplitude), inner, outer: inner + FADE_WIDTH, waves: wavesFor(shape.seed), sculpt };
+  return {
+    amplitude: Math.max(0, amplitude),
+    inner,
+    outer: inner + FADE_WIDTH,
+    waves: wavesFor(shape.seed),
+    sculpt,
+    river,
+  };
 }
 
-/** Vrai si le terrain est partout à y = 0 (ni ondulations ni modelage). */
+/** Vrai si le terrain est partout à y = 0 (ni ondulations, ni modelage, ni rivière). */
 export function isFlatRelief(relief: Relief): boolean {
-  return relief.amplitude === 0 && relief.sculpt === null;
+  return relief.amplitude === 0 && relief.sculpt === null && relief.river === null;
 }
 
 /** Borne de |hauteur| du relief. */
 export function reliefBound(relief: Relief): number {
   const waves = relief.waves.reduce((sum, { a, phase }) => sum + a * (1 + Math.abs(Math.sin(phase))), 0);
-  return relief.amplitude * waves + (relief.sculpt?.bound ?? 0);
+  return relief.amplitude * waves + (relief.sculpt?.bound ?? 0) + (relief.river ? -RIVER_BED : 0);
 }
 
-/** Demi-côté (monde) du carré hors duquel le relief est nul ; 0 sur terrain plat. */
+/** Demi-côté (monde) du carré hors duquel le relief est nul (rivière à part : elle file à l'horizon) ; 0 sur terrain plat. */
 export function reliefReach(relief: Relief): number {
-  return Math.max(relief.amplitude > 0 ? relief.outer : 0, relief.sculpt?.half ?? 0);
+  return Math.max(relief.amplitude > 0 || relief.river ? relief.outer : 0, relief.sculpt?.half ?? 0);
 }
 
 /** Hauteur du terrain en (x, z) monde. */
@@ -183,6 +194,7 @@ export function reliefHeight(x: number, z: number, relief: Relief): number {
       height = relief.amplitude * fade * sum;
     }
   }
+  if (relief.river) height = riverHeight(height, x, z, relief.river);
   return relief.sculpt ? height + sculptHeight(relief.sculpt, x, z) : height;
 }
 
@@ -196,6 +208,7 @@ export const RELIEF_GLSL = `
   uniform vec4 uReliefWaves[${WAVE_COUNT}];
   uniform sampler2D uSculpt;
   uniform vec2 uSculptMap;
+  ${RIVER_GLSL}
 
   float vcGroundHeight(vec2 p) {
     float fade = 1.0 - smoothstep(uRelief.y, uRelief.z, length(p));
@@ -205,6 +218,6 @@ export const RELIEF_GLSL = `
       sum += wave.w * (sin(dot(p, wave.xy) + wave.z) - sin(wave.z));
     }
     vec2 sculptUv = ((p + uSculptMap.x) * ${SCULPT_RESOLUTION}.0 + 0.5) / uSculptMap.y;
-    return uRelief.x * fade * sum + textureLod(uSculpt, sculptUv, 0.0).r;
+    return vcRiverHeight(uRelief.x * fade * sum, p) + textureLod(uSculpt, sculptUv, 0.0).r;
   }
 `;

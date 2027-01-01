@@ -42,11 +42,16 @@ import {
 } from './parts';
 import { ROOF_DROP_HEIGHT } from './growMaterial';
 import type { CellContext } from './cells/context';
+import { houseSettings } from './cells/houseTints';
+import { riverCells } from './river';
+import { bridgeCell, bridgeParts, bridgeSites } from './cells/bridgeParts';
+import { mooringParts, mooringSite } from './cells/mooringParts';
 import { standardCellParts } from './cells/standardCellParts';
 import { wallWindowCellParts } from './cells/wallWindowCellParts';
 import { roofCellParts } from './cells/roofCellParts';
 import { archCellParts } from './cells/archCellParts';
 import { pavingParts } from './cells/pavingParts';
+import { laundryParts } from './cells/laundryParts';
 import { propsParts } from './cells/propsParts';
 import { FLUE_OFFSET, planFireplaces } from './cells/furnitureParts';
 import { planDoors } from './cells/openings';
@@ -63,6 +68,8 @@ export interface MergedGroup {
   geometry: THREE.BufferGeometry;
   /** Pièces mobiles d'une porte (un groupe par porte et matériau) : charnière en monde, voir doors.ts. */
   door?: DoorHinge;
+  /** Détail fin du chunk (`Part.lod`) : la page le masque au loin. */
+  detail?: true;
 }
 
 /** Emprise au sol de la grille, pour paver les ruelles autour des bâtiments. */
@@ -85,6 +92,13 @@ interface CollectedPart extends PositionedPart {
   key: string;
   /** Porte dont le part est une pièce mobile (identifiant de sa cellule) : groupe à part. */
   doorId?: string;
+  /**
+   * Chunk de `VillageChunkCache` où il se range, et son empreinte (`partDigest`,
+   * calculée au premier besoin) : gardés avec le part. Un bâtiment repris du
+   * cache rend les mêmes objets, un clic ne recalcule donc que les parts neufs.
+   */
+  chunk: string;
+  digest: [number, number] | null;
 }
 
 /** Pièces d'un bâtiment et ses volumes de collision (monde, 6 nombres par boîte : min puis max). */
@@ -107,9 +121,10 @@ export function buildVillage(
   toWorldPosition: ToWorld,
   settings: RenderSettings,
   ground?: GroundExtent,
+  explore = false,
 ): MergedGroup[] {
   const groups = new Map<string, { mat: MaterialSpec; parts: PositionedPart[]; door?: DoorHinge }>();
-  for (const p of collectVillageParts(cells, toWorldPosition, settings, ground).parts) {
+  for (const p of collectVillageParts(cells, toWorldPosition, settings, ground, undefined, explore).parts) {
     const key = groupKey(p);
     let group = groups.get(key);
     if (!group) {
@@ -144,26 +159,36 @@ export const CHUNK_SIZE = 4;
  */
 export class VillageChunkCache {
   private chunks = new Map<string, { hash: string; group: MergedGroup }>();
-  private buildings: BuildingCache = { environment: '', buildings: new Map(), paving: new Map() };
-  /** Volumes de collision du promeneur au dernier `build` (monde, 6 nombres par boîte, voir cellColliders). */
+  /** Pièces par bâtiment, une mise en cache par mode : passer de l'un à l'autre ne vide pas l'autre. */
+  private buildings = { edit: emptyBuildingCache(), explore: emptyBuildingCache() };
+  /** Volumes de collision du promeneur au dernier `build` en mode Explorer (monde, 6 nombres par boîte, voir cellColliders). */
   colliders = new Float32Array(0);
 
-  build(cells: GridCell[], toWorldPosition: ToWorld, settings: RenderSettings, ground?: GroundExtent): MergedGroup[] {
+  /**
+   * `explore` : mode Explorer (promenade). Ajoute ce que seule la visite à
+   * pied utilise — volumes de collision, vantaux de porte en groupes à part
+   * (la page les ouvre) — et que le Builder ne paie plus à chaque clic.
+   */
+  build(
+    cells: GridCell[],
+    toWorldPosition: ToWorld,
+    settings: RenderSettings,
+    ground?: GroundExtent,
+    explore = false,
+  ): MergedGroup[] {
+    const mode = explore ? 'explore' : 'edit';
     // Réglages, relief ou repère monde changés : tous les bâtiments sont à refaire.
     const environment = environmentKey(toWorldPosition, settings, ground);
-    if (environment !== this.buildings.environment)
-      this.buildings = { environment, buildings: new Map(), paving: new Map() };
+    if (environment !== this.buildings[mode].environment) this.buildings[mode] = emptyBuildingCache(environment);
 
     const buckets = new Map<string, CollectedPart[]>();
-    const collected = collectVillageParts(cells, toWorldPosition, settings, ground, this.buildings);
+    const collected = collectVillageParts(cells, toWorldPosition, settings, ground, this.buildings[mode], explore);
     this.colliders = new Float32Array(collected.colliders);
     for (const p of collected.parts) {
-      // Les pièces mobiles d'une porte forment leur propre groupe (la page les fait pivoter).
-      const id = p.doorId ? groupKey(p) : `${Math.floor(p.x / CHUNK_SIZE)},${Math.floor(p.z / CHUNK_SIZE)}|${p.key}`;
-      let bucket = buckets.get(id);
+      let bucket = buckets.get(p.chunk);
       if (!bucket) {
         bucket = [];
-        buckets.set(id, bucket);
+        buckets.set(p.chunk, bucket);
       }
       bucket.push(p);
     }
@@ -180,6 +205,7 @@ export class VillageChunkCache {
               mat: parts[0].mat,
               geometry: mergeParts(parts),
               ...(parts[0].door ? { door: parts[0].door } : {}),
+              ...(parts[0].lod && !parts[0].door ? { detail: true as const } : {}),
             };
       next.set(id, { hash, group });
     }
@@ -188,38 +214,50 @@ export class VillageChunkCache {
   }
 }
 
-/** Empreinte (2 × 32 bits, FNV-1a et variante) de tout ce que `mergeParts` lit dans les parts. */
+/** Empreinte (2 × 32 bits, FNV-1a et variante) de tout ce que `mergeParts` lit dans les parts d'un chunk. */
 function hashParts(parts: CollectedPart[]): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  const f64 = new Float64Array(1);
-  const words = new Uint32Array(f64.buffer);
+  for (const p of parts) {
+    const [d1, d2] = partDigest(p);
+    h1 = Math.imul(h1 ^ d1, 0x01000193);
+    h2 = Math.imul(h2 ^ d2, 0x5bd1e995) ^ (h2 >>> 15);
+  }
+  return `${parts.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
+
+const digestFloat = new Float64Array(1);
+const digestWords = new Uint32Array(digestFloat.buffer);
+
+/** Empreinte d'un part, calculée une fois : un part n'est plus modifié après le collecteur. */
+function partDigest(p: CollectedPart): [number, number] {
+  if (p.digest) return p.digest;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
   const mix = (word: number) => {
     h1 = Math.imul(h1 ^ word, 0x01000193);
     h2 = Math.imul(h2 ^ word, 0x5bd1e995) ^ (h2 >>> 15);
   };
   const num = (value: number) => {
-    f64[0] = value;
-    mix(words[0]);
-    mix(words[1]);
+    digestFloat[0] = value;
+    mix(digestWords[0]);
+    mix(digestWords[1]);
   };
-
-  for (const p of parts) {
-    num(p.geo.id);
-    for (const e of p.matrix.elements) num(e);
-    for (let i = 0; i < p.color.length; i += 1) mix(p.color.charCodeAt(i));
-    num(p.cellCenter.x);
-    num(p.cellCenter.y);
-    num(p.cellCenter.z);
-    num(p.spawn);
-    num(p.fallHeight);
-    num(p.interiorMode);
-    num(p.lampDx);
-    num(p.lampDz);
-    mix(p.rigidNormals ? 1 : 0);
-    if (p.door) for (const v of [...p.door.hinge, ...p.door.center, p.door.sign]) num(v);
-  }
-  return `${parts.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+  num(p.geo.id);
+  for (const e of p.matrix.elements) num(e);
+  for (let i = 0; i < p.color.length; i += 1) mix(p.color.charCodeAt(i));
+  num(p.cellCenter.x);
+  num(p.cellCenter.y);
+  num(p.cellCenter.z);
+  num(p.spawn);
+  num(p.fallHeight);
+  num(p.interiorMode);
+  num(p.lampDx);
+  num(p.lampDz);
+  mix(p.rigidNormals ? 1 : 0);
+  if (p.door) for (const v of [...p.door.hinge, ...p.door.center, p.door.sign]) num(v);
+  p.digest = [h1, h2];
+  return p.digest;
 }
 
 /**
@@ -233,6 +271,12 @@ interface BuildingCache {
   /** Pavés par case (position et signature de ses voisines, voir pavingParts). */
   paving: Map<string, CollectedPart[]>;
 }
+
+const emptyBuildingCache = (environment = ''): BuildingCache => ({
+  environment,
+  buildings: new Map(),
+  paving: new Map(),
+});
 
 /** Un bâtiment : colonnes bâties 4-connexes (arches comprises), et ses cellules. */
 interface Building {
@@ -355,6 +399,7 @@ function collectVillageParts(
   settings: RenderSettings,
   ground?: GroundExtent,
   cache?: BuildingCache,
+  explore = false,
 ): Collected {
   const lookup = makeCellLookup(cells);
   const collected: CollectedPart[] = [];
@@ -366,6 +411,17 @@ function collectVillageParts(
     typeof ground?.relief === 'number'
       ? reliefFor(Math.max(ground.width, ground.depth), ground.relief)
       : ground?.relief;
+  const river = relief?.river ?? null;
+  const shores = ground && { ...ground, wet: riverCells(river, ground.width, ground.depth) };
+  const bridges = river && shores ? bridgeSites(lookup, shores, river) : [];
+  const mooring = river && shores ? mooringSite(lookup, shores, river, bridges) : null;
+  const extent = shores && {
+    ...shores,
+    landings: new Set([
+      ...bridges.flatMap(({ line, from, to }) => [from, to].map((end) => bridgeCell(river!, line, end).join(','))),
+      ...(mooring ? [bridgeCell(river!, mooring.line, mooring.bank).join(',')] : []),
+    ]),
+  };
   const terrain = relief && !isFlatRelief(relief) ? createGround(cells, toWorldPosition, relief) : null;
   /** Hauteur du terrain (y monde) autour de la case (x, z), en coordonnées locales à la case. */
   const groundOf = terrain
@@ -404,11 +460,17 @@ function collectVillageParts(
       const lampDx = lamp?.dx ?? 0;
       const lampDz = lamp?.dz ?? 0;
       let door: DoorHinge | undefined;
-      if (p.door) {
+      // Builder : le vantail reste fusionné avec le reste (porte fermée), sans groupe à part.
+      if (p.door && explore) {
         door = doors.get(p.door) ?? { hinge: toWorld(p.door.hinge), center: toWorld(p.door.center), sign: p.door.sign };
         doors.set(p.door, door);
       }
       const doorId = door ? `${x},${Math.round(cellCenter.y * 100)},${z}` : undefined;
+      const key = matKey(p.mat);
+      // Les pièces mobiles d'une porte forment leur propre groupe (la page les fait pivoter).
+      const chunk = doorId
+        ? `door:${doorId}|${key}`
+        : `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}|${key}${p.lod ? '|detail' : ''}`;
       if (p.obstacle && solids) {
         const box = worldBounds(p);
         const union = obstacles.get(p.obstacle);
@@ -426,7 +488,9 @@ function collectVillageParts(
         doorId,
         x,
         z,
-        key: matKey(p.mat),
+        key,
+        chunk,
+        digest: null,
         cellCenter,
         spawn,
         fallHeight,
@@ -444,6 +508,7 @@ function collectVillageParts(
     const solids: number[] = [];
     // Contextes d'abord : les cheminées se décident par pièce, avant les murs
     // (elles peuvent prendre la place d'une fenêtre).
+    const ownSettings = houseSettings(settings, buildingCells);
     const contexts = buildingCells.map((cell): CellContext => {
       const lamp = roomLamps.get(cell);
       let groundAt: CellContext['groundAt'] = null;
@@ -455,7 +520,7 @@ function collectVillageParts(
         cell,
         lookup,
         groundAt,
-        settings,
+        settings: ownSettings,
         exposedFaces: getExposedFaces(lookup, cell),
         radii: getCornerRadii(lookup, cell, settings),
         // Murs/fondations : propagation tour vers le bas. Toits : check local
@@ -522,10 +587,12 @@ function collectVillageParts(
       const spawn = cell.spawnedAt ?? 0;
       const fallHeight = cell.type === BlockType.Roof ? ROOF_DROP_HEIGHT : 0;
 
-      addParts(out, cellParts, cell.x, cell.z, cellCenter, spawn, fallHeight, lamp, solids);
-      // Volumes de collision du promeneur, au même endroit (walk/cellColliders.ts).
-      for (const [x0, y0, z0, x1, y1, z1] of cellColliders(ctx)) {
-        solids.push(x0 + wx, y0 + wy, z0 + wz, x1 + wx, y1 + wy, z1 + wz);
+      addParts(out, cellParts, cell.x, cell.z, cellCenter, spawn, fallHeight, lamp, explore ? solids : undefined);
+      // Volumes de collision du promeneur, au même endroit (walk/cellColliders.ts) : en Explorer seulement.
+      if (explore) {
+        for (const [x0, y0, z0, x1, y1, z1] of cellColliders(ctx)) {
+          solids.push(x0 + wx, y0 + wy, z0 + wz, x1 + wx, y1 + wy, z1 + wz);
+        }
       }
     }
     return { parts: out, colliders: solids };
@@ -544,14 +611,14 @@ function collectVillageParts(
   }
   if (cache) cache.buildings = fresh;
 
-  if (ground) {
+  if (extent) {
     // Pavés d'une case : repris du cache tant que ses voisines ne changent pas.
     const pavingKey = (x: number, z: number, signature: string) => `${x},${z}|${signature}`;
     const freshPaving = new Map<string, CollectedPart[]>();
     const reuse = cache
       ? (x: number, z: number, signature: string) => cache.paving.has(pavingKey(x, z, signature))
       : undefined;
-    for (const { x, z, signature, parts } of pavingParts(lookup, ground, groundOf, reuse)) {
+    for (const { x, z, signature, parts } of pavingParts(lookup, extent, groundOf, reuse)) {
       const key = pavingKey(x, z, signature);
       let placed = cache?.paving.get(key);
       if (!placed) {
@@ -565,11 +632,30 @@ function collectVillageParts(
       collected.push(...placed);
     }
     if (cache) cache.paving = freshPaving;
-    // Décor de l'herbe libre près du village (puits, charrettes, foin…).
-    for (const { x, z, parts } of propsParts(lookup, ground, settings, groundOf)) {
+    if (river && terrain) {
+      const plan = (x: number, z: number): [number, number] => {
+        const [wx, , wz] = toWorldPosition(x, 0, z);
+        return [wx, wz];
+      };
+      const moored = mooring && mooringParts(mooring, extent, river, plan, terrain.heightAt);
+      for (const piece of [
+        ...bridgeParts(bridges, river, plan, terrain.heightAt, settings.wallBaseColor),
+        ...(moored ? [moored] : []),
+      ]) {
+        const [wx, wz] = plan(piece.x, piece.z);
+        translation.makeTranslation(wx, 0, wz);
+        addParts(collected, piece.parts, piece.x, piece.z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined);
+        if (explore) for (const value of piece.colliders) colliders.push(value);
+      }
+    }
+    // Décor posé sur les pavés, hors des rues (puits, charrettes, foin…), et linge au-dessus des rues.
+    for (const { x, z, parts } of [
+      ...propsParts(lookup, extent, settings, groundOf),
+      ...laundryParts(lookup, extent, groundOf, terrain ? (x, z) => terrain.baseAt(x, z) : undefined),
+    ]) {
       const [wx, , wz] = toWorldPosition(x, 0, z);
       translation.makeTranslation(wx, 0, wz);
-      addParts(collected, parts, x, z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined, colliders);
+      addParts(collected, parts, x, z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined, explore ? colliders : undefined);
     }
   }
 
@@ -620,7 +706,8 @@ function isFinitePart(p: Part): boolean {
  * Format compact — 33 octets par sommet au lieu de 56 :
  *  - position : Float32 × 3 ;
  *  - normal   : Int8 normalisé × 3 (précision 1/127, invisible à l'éclairage) ;
- *  - color    : Uint8 normalisé × 3 (couleurs plates par part) ;
+ *  - color    : Uint8 normalisé × 3 (couleur plate par part, × l'attribut
+ *    `shade` de la géométrie si elle en a un : sols, ombres de contact) ;
  *  - aCell    : Int16 × 4 = (pivot de la cellule : x et z × 2, y × 100 ; w) avec
  *    w = code × 4 + mode d'éclairage intérieur (0, 1 coque, 2 aménagement) ;
  *    code = hauteur de chute × 100 (mode 0) ou décalage vers le chandelier
@@ -723,6 +810,17 @@ function mergeParts(allParts: PositionedPart[]): THREE.BufferGeometry {
       cellData[c + 3] = fall;
 
       spawns[offset + i] = p.spawn;
+    }
+    // Teinte par sommet (motifs de sol, ombres de contact) : multiplie la couleur du part.
+    const shade = p.geo.attributes.shade;
+    if (shade) {
+      for (let i = 0; i < count; i++) {
+        const o = (offset + i) * 3;
+        const k = shade.getX(i);
+        colors[o] = Math.min(255, Math.round(color.r * 255 * k));
+        colors[o + 1] = Math.min(255, Math.round(color.g * 255 * k));
+        colors[o + 2] = Math.min(255, Math.round(color.b * 255 * k));
+      }
     }
     offset += count;
   }

@@ -2,26 +2,41 @@
  * Coût de construction du village selon la taille de la grille (CPU seulement :
  * le dessin GPU se mesure dans le navigateur, panneau Debug › perf).
  *
- * Pour chaque taille : sommets, mémoire des géométries fusionnées, reconstruction
+ * Pour chaque taille : sommets dessinés et mémoire de ce que l'appli envoie au GPU
+ * (les chunks de `VillageChunkCache`, pierres instanciées comprises), reconstruction
  * complète (`buildVillage`, cache de géométries chaud) et clic (`VillageChunkCache` :
  * un bloc ajouté, seuls les chunks touchés sont refusionnés).
  */
 import { it } from 'vitest';
 import * as THREE from 'three';
+import { reliefFor } from '../src/render/relief';
 import { VillageGrid } from '../src/villageGrid';
 import { buildVillage, VillageChunkCache } from '../src/render/buildVillage';
 import { pickRenderSettings } from '../src/render/renderSettings';
 import { useControlStore } from '../src/store/controlStore';
 import { GRID_HEIGHT } from '../src/config/gridConfig';
 
+/** `PERF_RIVER=1` : villages traversés par une rivière. */
+const RIVER = process.env.PERF_RIVER === '1';
 const SIZES = (process.env.PERF_SIZES ?? '12,16,20,24').split(',').map(Number);
 const SEEDS = [1, 2, 3];
 const RUNS = 3;
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-const bytesOf = (geometry: THREE.BufferGeometry) =>
-  Object.values(geometry.attributes).reduce((sum, a) => sum + (a as THREE.BufferAttribute).array.byteLength, 0) +
-  (geometry.index?.array.byteLength ?? 0);
+/** Octets propres d'une géométrie : chaque tableau une fois (les lignes des pierres instanciées sont entrelacées). */
+const bytesOf = (geometry: THREE.BufferGeometry) => {
+  const arrays = new Set<ArrayLike<number> & { byteLength: number }>();
+  for (const a of Object.values(geometry.attributes)) {
+    arrays.add(a instanceof THREE.InterleavedBufferAttribute ? a.data.array : a.array);
+  }
+  if (geometry.index) arrays.add(geometry.index.array);
+  return [...arrays].reduce((sum, array) => sum + array.byteLength, 0);
+};
+/** Sommets dessinés : une pierre instanciée fait dessiner les 12 de sa forme partagée. */
+const verticesOf = (geometry: THREE.BufferGeometry) =>
+  geometry instanceof THREE.InstancedBufferGeometry
+    ? 12 * geometry.instanceCount
+    : geometry.getAttribute('position').count;
 
 it('village build cost by grid size', () => {
   const settings = pickRenderSettings(useControlStore.getState());
@@ -35,27 +50,25 @@ it('village build cost by grid size', () => {
     let remerged = 0;
     for (const seed of SEEDS) {
       const grid = new VillageGrid(size, GRID_HEIGHT, size);
+      if (RIVER) grid.setRiver(true);
       grid.generateTerrain(size, seed);
       const toWorld = (x: number, y: number, z: number) => grid.toWorldPosition(x, y, z);
-      const ground = { width: size, depth: size, relief: 1 };
+      const ground = { width: size, depth: size, relief: RIVER ? reliefFor(size, 1, grid.terrain) : 1 };
       // Chauffe le cache de géométries (CSG des coques, etc.).
       buildVillage(grid.getOccupiedCells(), toWorld, settings, ground);
 
       for (let run = 0; run < RUNS; run += 1) {
         const t0 = performance.now();
-        const groups = buildVillage(grid.getOccupiedCells(), toWorld, settings, ground);
+        buildVillage(grid.getOccupiedCells(), toWorld, settings, ground);
         full.push(performance.now() - t0);
-        if (run === 0) {
-          vertices += groups.reduce((s, g) => s + g.geometry.getAttribute('position').count, 0);
-          bytes += groups.reduce((s, g) => s + bytesOf(g.geometry), 0);
-        }
       }
 
       // Clic : un bloc posé sur une colonne existante, au milieu de la grille.
       const cache = new VillageChunkCache();
-      const before = new Map(
-        cache.build(grid.getOccupiedCells(), toWorld, settings, ground).map((g) => [g.key, g.geometry]),
-      );
+      const chunks = cache.build(grid.getOccupiedCells(), toWorld, settings, ground);
+      vertices += chunks.reduce((s, g) => s + verticesOf(g.geometry), 0);
+      bytes += chunks.reduce((s, g) => s + bytesOf(g.geometry), 0);
+      const before = new Map(chunks.map((g) => [g.key, g.geometry]));
       const column = grid.getOccupiedCells().find((c) => c.y === 0 && Math.abs(c.x - size / 2) < 2)!;
       grid.addBlockInColumn(column.x, column.z);
       const t0 = performance.now();

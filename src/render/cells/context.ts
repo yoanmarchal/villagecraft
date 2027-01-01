@@ -7,14 +7,14 @@
 
 import type { GridCell } from '../../types';
 import type { CellFace, CellLookup, CornerRadii, HollowShape } from '../../utils/cellUtils';
-import type { RenderSettings } from '../renderSettings';
+import type { HouseSettings } from './houseTints';
 import type { StairPlan } from './stairPlan';
 
 export interface CellContext {
   cell: GridCell;
   lookup: CellLookup;
   /** Réglages de style (couleurs, rugosités, formes) — ne jamais lire le store dans un builder. */
-  settings: RenderSettings;
+  settings: HouseSettings;
   /**
    * Terrain en pente : hauteur du sol autour de la cellule, dans son repère
    * (x, z depuis son centre ; résultat en y local, −0,5 = son pied). Null sur

@@ -45,13 +45,24 @@ function localBox(p: Part): THREE.Box3 {
   return new THREE.Box3().setFromBufferAttribute(p.geo.getAttribute('position') as THREE.BufferAttribute);
 }
 
-function build(columns: Array<[number, number]>, levels: number, interiorRadius = 0, relief?: number) {
+/** Construit des colonnes de murs, angles saillants vifs par défaut. */
+function build(
+  columns: Array<[number, number]>,
+  levels: number,
+  interiorRadius = 0,
+  relief?: number,
+  exposedRadius = 0,
+) {
   quoins.clear();
   facing.clear();
   contexts.clear();
   const grid = new VillageGrid(9, 10, 9);
   for (const [x, z] of columns) for (let y = 0; y < levels; y += 1) grid.addBlock(x, y, z);
-  const settings = { ...pickRenderSettings(useControlStore.getState()), connectedWallInteriorRadius: interiorRadius };
+  const settings = {
+    ...pickRenderSettings(useControlStore.getState()),
+    connectedWallInteriorRadius: interiorRadius,
+    connectedWallExposedRadius: exposedRadius,
+  };
   buildVillage(
     grid.getOccupiedCells(),
     (x, y, z) => grid.toWorldPosition(x, y, z),
@@ -116,18 +127,22 @@ describe('quoins', () => {
     expect(column(houses.at(5, 0, 4), -1, -1)).toEqual([]);
   });
 
-  it('chains the groove of a rounded junction', () => {
-    const rounded = build(
-      [
-        [3, 4],
-        [4, 4],
-      ],
-      3,
-      0.3,
-    );
-    // Gorge avant entre (3, 4) et (4, 4) : chacune sa colonne, de chaque côté.
-    expect(column(rounded.at(3, 0, 4), 1, 1).length).toBe(4);
-    expect(column(rounded.at(4, 0, 4), -1, 1).length).toBe(4);
+  it('puts no quoin on a rounded corner, salient or groove', () => {
+    const pair: Array<[number, number]> = [
+      [3, 4],
+      [4, 4],
+    ];
+    // Gorge arrondie entre (3, 4) et (4, 4) : plus de chaînage de part et d'autre.
+    const groove = build(pair, 3, 0.3);
+    expect(column(groove.at(3, 0, 4), 1, 1)).toEqual([]);
+    expect(column(groove.at(4, 0, 4), -1, 1)).toEqual([]);
+    // Angles saillants à peine arrondis (réglage par défaut) : la harpe reste.
+    expect(column(build(pair, 3, 0, undefined, 0.1).at(3, 0, 4), -1, 1).length).toBe(4);
+    // Vraiment arrondis : plus aucun chaînage.
+    for (const radius of [0.2, 0.3]) {
+      const rounded = build(pair, 3, 0, undefined, radius);
+      for (const [x, z] of pair) for (const y of [0, 1, 2]) expect(rounded.at(x, y, z)).toEqual([]);
+    }
   });
 
   it('cuts the stone facing around the quoins: no facing stone inside a quoin', () => {

@@ -6,5 +6,5 @@ export const registerGridControls = (pane: Pane) =>
   registerStoreFolder(pane, {
     title: 'Grid',
     expanded: true,
-    fields: [['gridSize', { min: GRID_SIZE_MIN, max: GRID_SIZE_MAX, step: 1 }]],
+    fields: [['gridSize', { label: 'size', min: GRID_SIZE_MIN, max: GRID_SIZE_MAX, step: 1 }]],
   });

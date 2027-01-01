@@ -225,7 +225,8 @@ describe('stairs', () => {
         const obstacles = stairObstacles(ctx);
         if (obstacles.length === 0) continue;
         checked += 1;
-        for (const v of verticesOf(parts)) {
+        // Les ombres des meubles, à plat sur le sol, peuvent passer sous l'escalier.
+        for (const v of verticesOf(parts.filter((p) => !p.geo.hasAttribute('shade')))) {
           for (const obstacle of obstacles) expect(pointInPolygon([v.x, v.z], obstacle)).toBe(false);
         }
       }

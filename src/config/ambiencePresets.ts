@@ -96,9 +96,9 @@ export const AMBIENCE_PRESETS: AmbiencePreset[] = [
     id: 'night',
     label: 'Night',
     settings: {
-      ambientIntensity: 0.4,
+      ambientIntensity: 1.2,
       ambientColor: '#8fa3d9',
-      directionalIntensity: 0.9,
+      directionalIntensity: 1.6,
       directionalColor: '#b8c8ff',
       directionalPosition: [-8, 14, -10],
       windowGlow: 1,
@@ -112,7 +112,11 @@ export const AMBIENCE_PRESETS: AmbiencePreset[] = [
 ];
 
 const sameValue = (a: unknown, b: unknown) =>
-  Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => v === b[i]) : a === b;
+  Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((v, i) => v === b[i])
+    : typeof a === 'number' && typeof b === 'number'
+      ? Math.abs(a - b) < 1e-6 // le panneau a pu enregistrer 0,8999… pour 0,9
+      : a === b;
 
 /** L'ambiance dont tous les réglages correspondent à `state`, sinon null (réglages personnalisés). */
 export function matchAmbience(state: AmbienceSettings): AmbiencePreset | null {

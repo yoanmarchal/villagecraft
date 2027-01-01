@@ -4,9 +4,10 @@
  * le panneau Tweakpane (Ctrl+O).
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AMBIENCE_PRESETS, matchAmbience, type AmbienceSettings } from '../config/ambiencePresets';
+import { GRID_SIZE_MAX, GRID_SIZE_MIN } from '../config/gridConfig';
 import { useControlStore, type ControlState } from '../store/controlStore';
 import { useGridControllerStore } from '../store/gridControllerStore';
 import { copyShareLink } from '../store/shareLink';
@@ -17,10 +18,13 @@ import {
   ClearIcon,
   DemolishIcon,
   GenerateIcon,
+  GridSizeIcon,
   HelpIcon,
   LowerIcon,
+  PaintIcon,
   RaiseIcon,
   RedoIcon,
+  RiverIcon,
   ShareIcon,
   UndoIcon,
   WalkIcon,
@@ -47,6 +51,9 @@ const swatchStyle = ({ skyTopColor, skyHorizonColor }: AmbienceSettings) => ({
 });
 
 interface ToolButtonProps {
+  /** Nom court, affiché sous l'icône. */
+  text: string;
+  /** Nom complet (infobulle, lecteurs d'écran) : contient `text`. */
   label: string;
   onClick: () => void;
   disabled?: boolean;
@@ -54,7 +61,7 @@ interface ToolButtonProps {
   children: ReactNode;
 }
 
-function ToolButton({ label, onClick, disabled, pressed, children }: ToolButtonProps) {
+function ToolButton({ text, label, onClick, disabled, pressed, children }: ToolButtonProps) {
   return (
     <button
       type="button"
@@ -66,23 +73,26 @@ function ToolButton({ label, onClick, disabled, pressed, children }: ToolButtonP
       onClick={onClick}
     >
       {children}
+      <span className="tool-button__text">{text}</span>
     </button>
   );
 }
 
-function AmbiencePicker() {
+/** Menu ou réglage ouvert par un bouton de la barre : fermé au clic extérieur et par Échap (le focus revient au bouton). */
+function usePopover() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const current = matchAmbience(useControlStore(useShallow(selectAmbience)));
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
-  // Fermeture au clic extérieur / Échap.
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      buttonRef.current?.focus();
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -92,13 +102,85 @@ function AmbiencePicker() {
     };
   }, [open]);
 
+  return { open, setOpen, rootRef, buttonRef };
+}
+
+function GridSizePicker() {
+  const { open, setOpen, rootRef, buttonRef } = usePopover();
+  const gridSize = useControlStore((state) => state.gridSize);
+  const size = `${gridSize} × ${gridSize}`;
+
   return (
-    <div className="ambience" ref={rootRef}>
+    <div className="popover-anchor" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className="tool-button"
-        title={`Ambience: ${current?.label ?? 'Custom'}`}
-        aria-label={`Ambience: ${current?.label ?? 'Custom'}`}
+        title={`Grid size: ${size}`}
+        aria-label={`Grid size: ${size}`}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <GridSizeIcon />
+        <span className="tool-button__text">{size}</span>
+      </button>
+      {open && (
+        <div className="popover grid-size">
+          <label htmlFor="grid-size">Grid size: {size}</label>
+          <input
+            id="grid-size"
+            type="range"
+            min={GRID_SIZE_MIN}
+            max={GRID_SIZE_MAX}
+            value={gridSize}
+            onChange={(event) => useControlStore.getState().setGridSize(event.target.valueAsNumber)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AmbiencePicker() {
+  const { open, setOpen, rootRef, buttonRef } = usePopover();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const current = matchAmbience(useControlStore(useShallow(selectAmbience)));
+  const name = current?.label ?? 'Custom';
+
+  // À l'ouverture, le focus va à l'ambiance courante (la première à défaut).
+  useEffect(() => {
+    if (!open) return;
+    const menu = menuRef.current;
+    (menu?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu?.querySelector('button'))?.focus();
+  }, [open]);
+
+  const onMenuKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key === 'Tab') {
+      setOpen(false);
+      return;
+    }
+    const options = [...(menuRef.current?.querySelectorAll('button') ?? [])];
+    const index = options.indexOf(document.activeElement as HTMLButtonElement);
+    const targets: Partial<Record<string, number>> = {
+      ArrowDown: (index + 1) % options.length,
+      ArrowUp: (index - 1 + options.length) % options.length,
+      Home: 0,
+      End: options.length - 1,
+    };
+    const next = targets[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    options[next].focus();
+  };
+
+  return (
+    <div className="popover-anchor" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="tool-button"
+        title={`Ambience: ${name}`}
+        aria-label={`Ambience: ${name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -107,19 +189,29 @@ function AmbiencePicker() {
           className={`swatch${current ? '' : ' swatch--custom'}`}
           style={current ? swatchStyle(current.settings) : undefined}
         />
+        <span className="tool-button__text">{name}</span>
       </button>
       {open && (
-        <div className="ambience-menu" role="menu">
+        <div
+          ref={menuRef}
+          className="popover ambience-menu"
+          role="menu"
+          tabIndex={-1}
+          aria-label="Ambience"
+          onKeyDown={onMenuKeyDown}
+        >
           {AMBIENCE_PRESETS.map((preset) => (
             <button
               key={preset.id}
               type="button"
               role="menuitemradio"
               aria-checked={preset.id === current?.id}
+              tabIndex={-1}
               className="ambience-option"
               onClick={() => {
                 useControlStore.setState(preset.settings);
                 setOpen(false);
+                buttonRef.current?.focus();
               }}
             >
               <span className="swatch" style={swatchStyle(preset.settings)} />
@@ -133,11 +225,18 @@ function AmbiencePicker() {
 }
 
 export function Toolbar() {
+  const painted = useControlStore((state) => state.renderStyle === 'painted');
   const toolMode = useUiStore((state) => state.toolMode);
   const walking = useUiStore((state) => state.viewMode === 'walk');
   const toast = useUiStore((state) => state.toast);
-  const { canUndo, canRedo, isGenerating } = useGridControllerStore(
-    useShallow((state) => ({ canUndo: state.canUndo, canRedo: state.canRedo, isGenerating: state.isGenerating })),
+  const { canUndo, canRedo, isGenerating, river } = useGridControllerStore(
+    useShallow((state) => ({
+      canUndo: state.canUndo,
+      canRedo: state.canRedo,
+      isGenerating: state.isGenerating,
+      // La grille mute sur place ; chaque mutation validée (`commit`, annuler) notifie le store.
+      river: state.grid?.terrain.river === true,
+    })),
   );
   const { setToolMode, setHintVisible, showToast, setViewMode } = useUiStore.getState();
   const controller = useGridControllerStore.getState;
@@ -166,10 +265,16 @@ export function Toolbar() {
       </div>
       <div className="toolbar" role="toolbar" aria-label="Village tools">
         <div className="tool-group tool-group--segmented">
-          <ToolButton label="Build (B)" pressed={toolMode === 'build'} onClick={() => setToolMode('build')}>
+          <ToolButton
+            text="Build"
+            label="Build (B)"
+            pressed={toolMode === 'build'}
+            onClick={() => setToolMode('build')}
+          >
             <BuildIcon />
           </ToolButton>
           <ToolButton
+            text="Demolish"
             label="Demolish (D, or right click)"
             pressed={toolMode === 'demolish'}
             onClick={() => setToolMode('demolish')}
@@ -177,6 +282,7 @@ export function Toolbar() {
             <DemolishIcon />
           </ToolButton>
           <ToolButton
+            text="Raise"
             label="Raise the ground (R; right click lowers)"
             pressed={toolMode === 'raise'}
             onClick={() => setToolMode('raise')}
@@ -184,6 +290,7 @@ export function Toolbar() {
             <RaiseIcon />
           </ToolButton>
           <ToolButton
+            text="Lower"
             label="Lower the ground (L; right click raises)"
             pressed={toolMode === 'lower'}
             onClick={() => setToolMode('lower')}
@@ -193,33 +300,53 @@ export function Toolbar() {
         </div>
 
         <div className="tool-group">
-          <ToolButton label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => controller().undo()}>
+          <ToolButton text="Undo" label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => controller().undo()}>
             <UndoIcon />
           </ToolButton>
-          <ToolButton label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => controller().redo()}>
+          <ToolButton text="Redo" label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => controller().redo()}>
             <RedoIcon />
           </ToolButton>
         </div>
 
         <div className="tool-group">
           <ToolButton
+            text="Generate"
             label={isGenerating ? 'Generating…' : 'Generate a random village'}
             disabled={isGenerating}
             onClick={() => void controller().generateTerrain()}
           >
             <GenerateIcon />
           </ToolButton>
-          <ToolButton label="Clear (undoable)" onClick={() => controller().clear()}>
+          <ToolButton
+            text="River"
+            label={river ? 'River: remove it' : 'River through the village (clears its bed; undoable)'}
+            pressed={river}
+            disabled={isGenerating}
+            onClick={() => controller().setRiver(!river)}
+          >
+            <RiverIcon />
+          </ToolButton>
+          <ToolButton text="Clear" label="Clear (undoable)" onClick={() => controller().clear()}>
             <ClearIcon />
           </ToolButton>
         </div>
 
         <div className="tool-group">
+          <GridSizePicker />
           <AmbiencePicker />
+          <ToolButton
+            text="Painted"
+            label={painted ? 'Painted style: back to the realistic one' : 'Painted style'}
+            pressed={painted}
+            onClick={() => useControlStore.setState({ renderStyle: painted ? 'realistic' : 'painted' })}
+          >
+            <PaintIcon />
+          </ToolButton>
           {/* Promenade : souris + clavier (pointer lock), pas encore de commandes tactiles. */}
           {!isTouchOnly() && (
             <ToolButton
-              label={walking ? 'Back to the orbit view (F)' : 'Walk through the village (F)'}
+              text="Walk"
+              label={walking ? 'Walk mode: back to the orbit view (F)' : 'Walk through the village (F)'}
               pressed={walking}
               onClick={() => setViewMode(walking ? 'orbit' : 'walk')}
             >
@@ -229,13 +356,13 @@ export function Toolbar() {
         </div>
 
         <div className="tool-group">
-          <ToolButton label="Copy share link" onClick={() => void share()}>
+          <ToolButton text="Share" label="Share: copy the link" onClick={() => void share()}>
             <ShareIcon />
           </ToolButton>
-          <ToolButton label="Save screenshot" onClick={screenshot}>
+          <ToolButton text="Photo" label="Photo: save a screenshot" onClick={screenshot}>
             <CameraIcon />
           </ToolButton>
-          <ToolButton label="Help" onClick={() => setHintVisible(true)}>
+          <ToolButton text="Help" label="Help" onClick={() => setHintVisible(true)}>
             <HelpIcon />
           </ToolButton>
         </div>

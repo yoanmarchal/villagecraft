@@ -20,6 +20,8 @@ export interface Aabb {
 export interface WalkWorld {
   /** Hauteur du sol (terrain, paysage) en (x, z) monde. */
   groundAt: (x: number, z: number) => number;
+  /** Niveau de l'eau en (x, z) monde, −∞ à sec ; absent : pas d'eau. */
+  waterAt?: (x: number, z: number) => number;
   /** Volumes solides qui recoupent le rectangle [minX, maxX] × [minZ, maxZ] (en plan). */
   solidsIn: (minX: number, minZ: number, maxX: number, maxZ: number) => Aabb[];
   /** Distance horizontale maximale au centre de la scène (bord du paysage). */
@@ -37,6 +39,7 @@ export function createBoxWorld(
   boxes: ArrayLike<number>,
   groundAt: (x: number, z: number) => number,
   reach: number,
+  waterAt?: (x: number, z: number) => number,
 ): WalkWorld {
   const buckets = new Map<number, Aabb[]>();
   const keyOf = (i: number, j: number) => i * 4096 + j;
@@ -67,5 +70,5 @@ export function createBoxWorld(
     return [...found];
   };
 
-  return { groundAt, solidsIn, reach };
+  return { groundAt, solidsIn, reach, waterAt };
 }
