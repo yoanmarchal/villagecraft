@@ -21,6 +21,7 @@ import {
 } from '../render/landscape';
 import type { Relief } from '../render/relief';
 import { injectWorldDetail } from '../render/surfaceDetail';
+import { injectSway, setMotion, SWAY } from '../render/motion';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 import { PAINTED_FOLIAGE_ALBEDO } from '../render/paint/foliageGlsl';
 import { LOD_DISTANCES, treeShapes, undergrowthShapes, type TreeShapes } from '../render/treeGeometry';
@@ -36,6 +37,8 @@ interface TreesProps {
   shadowHalf: number;
   /** Style peint (paint/toneGlsl.ts). */
   painted: boolean;
+  /** Scène animée (render/motion.ts). */
+  animated: boolean;
 }
 
 const FOLIAGE_ALBEDO = `
@@ -187,28 +190,40 @@ function TreeGroup({ kind, trees, shapes, material, shadowMaterial, shadowHalf }
   );
 }
 
-export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted }: TreesProps) {
+/** Feuillage, troncs et rochers : couleurs par sommet, des deux côtés. */
+function foliageMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    // Feuilles et jupes ouvertes se voient des deux côtés…
+    side: THREE.DoubleSide,
+  });
+  material.onBeforeCompile = (shader) => {
+    injectWorldDetail(shader, { albedo: FOLIAGE_ALBEDO });
+    // … avec la même normale (celle du houppier) : three la retourne au dos.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\n  normal = normalize(vNormal);\n  nonPerturbedNormal = normal;',
+    );
+    injectSway(shader);
+    injectPaint(shader, material);
+  };
+  return material;
+}
+
+/** Ce que le vent fait de chaque essence. */
+const motionOf = (kind: LandscapeKind): 'tree' | 'low' | 'still' =>
+  kind === 'rock' ? 'still' : kind === 'bush' || kind === 'grass' || kind === 'bloom' ? 'low' : 'tree';
+
+export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted, animated }: TreesProps) {
   const trees = useMemo(
     () => [...scatterTrees(gridSize, flatRadius, reach, relief), ...scatterUndergrowth(gridSize, flatRadius, relief)],
     [gridSize, flatRadius, reach, relief],
   );
 
   const [assets] = useState(() => {
-    const material = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.92,
-      // Feuilles et jupes ouvertes se voient des deux côtés…
-      side: THREE.DoubleSide,
-    });
-    material.onBeforeCompile = (shader) => {
-      injectWorldDetail(shader, { albedo: FOLIAGE_ALBEDO });
-      // … avec la même normale (celle du houppier) : three la retourne au dos.
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <normal_fragment_begin>',
-        '#include <normal_fragment_begin>\n  normal = normalize(vNormal);\n  nonPerturbedNormal = normal;',
-      );
-      injectPaint(shader, material);
-    };
+    // Un matériau par façon de bouger au vent (motion.ts) ; même programme tant que rien ne bouge.
+    const materials = { tree: foliageMaterial(), low: foliageMaterial(), still: foliageMaterial() };
     const shadowMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const shapes: Record<LandscapeKind, TreeShapes> = {
       broadleaf: treeShapes('broadleaf'),
@@ -220,12 +235,16 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
       grass: undergrowthShapes('grass'),
       bloom: undergrowthShapes('bloom'),
     };
-    return { material, shadowMaterial, shapes };
+    return { materials, shadowMaterial, shapes };
   });
-  useLayoutEffect(() => setPainted(assets.material, painted), [assets, painted]);
+  useLayoutEffect(() => {
+    for (const material of Object.values(assets.materials)) setPainted(material, painted);
+    setMotion(assets.materials.tree, animated ? SWAY.tree : null);
+    setMotion(assets.materials.low, animated ? SWAY.low : null);
+  }, [assets, painted, animated]);
   useEffect(
     () => () => {
-      assets.material.dispose();
+      for (const material of Object.values(assets.materials)) material.dispose();
       assets.shadowMaterial.dispose();
       for (const { levels, shadow } of Object.values(assets.shapes))
         for (const geometry of [...levels, shadow]) geometry?.dispose();
@@ -241,7 +260,7 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
           kind={kind}
           trees={trees}
           shapes={assets.shapes[kind]}
-          material={assets.material}
+          material={assets.materials[motionOf(kind)]}
           shadowMaterial={assets.shadowMaterial}
           shadowHalf={shadowHalf}
         />

@@ -15,7 +15,7 @@ An interactive 3D voxel village builder in the browser. Click a grid cell to pla
 
 The toolbar at the bottom of the screen has the Build/Demolish tools, undo/redo, random generation, a river through the village, clear, preset ambiences (day, morning, sunset, mist, night — windows light up in the evening), a share-link button, a PNG screenshot button and the help card. On first launch a small random village is generated so you don't start from an empty grid. Grids go from 2×2 to 20×20 (**Size** button); **Generate** builds a procedural village (noise-based clusters of houses with streets and a few towers).
 
-The village is drawn in a hand-painted look by default (flat washes, coloured shade, thin ink line, paper), inspired by [Shadeland](https://github.com/xikhar/shadeland); the **Painted** button switches to the realistic one and back.
+The village is drawn in a hand-painted look by default (flat washes, coloured shade, thin ink line, paper), inspired by [Shadeland](https://github.com/xikhar/shadeland); the **Painted** button switches to the realistic one and back. The **Motion** button sets the water, chimney smoke and leaves moving; it is off by default, as it uses more battery.
 
 Your village is saved in the browser automatically and restored on reload. The advanced settings panel (Tweakpane, collapsed by default) lets you tweak lighting, sky/fog, camera, post-processing, materials, decorations, roof shape, and wall/tower geometry live, and persists your changes between sessions. Share links encode the whole village in the URL — opening one loads that village, asking first if it would replace yours. **Reset to Defaults** (in the panel's Actions section) restores every setting.
 

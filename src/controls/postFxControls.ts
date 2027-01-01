@@ -6,6 +6,7 @@ export const registerPostFxControls = (pane: Pane) =>
     title: 'Post-processing',
     fields: [
       ['renderStyle', { label: 'style', options: { Realistic: 'realistic', Painted: 'painted' } }],
+      ['animated', { label: 'moving water, smoke, leaves' }],
       ['exposure', { label: 'exposure', min: 0.3, max: 2.5, step: 0.01 }],
       ['aoEnabled', { label: 'ambient occlusion' }],
       ['aoIntensity', { label: 'AO intensity', min: 0, max: 6, step: 0.1 }],

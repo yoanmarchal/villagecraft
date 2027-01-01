@@ -21,6 +21,7 @@ import {
   GridSizeIcon,
   HelpIcon,
   LowerIcon,
+  MotionIcon,
   PaintIcon,
   RaiseIcon,
   RedoIcon,
@@ -226,6 +227,7 @@ function AmbiencePicker() {
 
 export function Toolbar() {
   const painted = useControlStore((state) => state.renderStyle === 'painted');
+  const animated = useControlStore((state) => state.animated);
   const toolMode = useUiStore((state) => state.toolMode);
   const walking = useUiStore((state) => state.viewMode === 'walk');
   const toast = useUiStore((state) => state.toast);
@@ -341,6 +343,18 @@ export function Toolbar() {
             onClick={() => useControlStore.setState({ renderStyle: painted ? 'realistic' : 'painted' })}
           >
             <PaintIcon />
+          </ToolButton>
+          <ToolButton
+            text="Motion"
+            label={
+              animated
+                ? 'Motion: stop water, smoke and leaves'
+                : 'Motion: water, smoke and leaves move (uses more battery)'
+            }
+            pressed={animated}
+            onClick={() => useControlStore.setState({ animated: !animated })}
+          >
+            <MotionIcon />
           </ToolButton>
           {/* Promenade : souris + clavier (pointer lock), pas encore de commandes tactiles. */}
           {!isTouchOnly() && (

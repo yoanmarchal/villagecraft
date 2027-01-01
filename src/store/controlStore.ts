@@ -65,6 +65,8 @@ export type RenderStyle = 'realistic' | 'painted';
 
 export interface PostFxState {
   renderStyle: RenderStyle;
+  /** Eau, fumée et feuillage animés : rendu en continu, donc coupé par défaut (batterie). */
+  animated: boolean;
   aoEnabled: boolean;
   aoIntensity: number;
   aoRadius: number;
@@ -191,6 +193,7 @@ const DEFAULT_STATE: GridState &
 
   // Nouvelle clé : elle arrive seule elle aussi.
   renderStyle: 'painted',
+  animated: false,
   aoEnabled: true,
   aoIntensity: 4,
   aoRadius: 1,

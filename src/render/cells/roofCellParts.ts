@@ -160,6 +160,10 @@ export function roofCellParts(ctx: CellContext): Part[] {
   return parts;
 }
 
+/** Hauteur de la souche au-dessus du faîtage, puis bouche du conduit (d'où part la fumée). */
+const FLUE_RISE = 0.17;
+export const FLUE_MOUTH = FLUE_RISE + 0.12;
+
 /**
  * Toit pentu à deux pans sur une cellule, faîtage selon `axis` (monde),
  * pignons aux extrémités ±axe demandées (`gablePos` = côté +axe). `baseY`
@@ -446,7 +450,7 @@ export function gableRoofParts(
   for (const { x, z } of flues) {
     const acrossRidge = Math.min(Math.abs(axis === 'z' ? x : z) + FLUE_W / 2, RUN);
     const bottom = Math.max(EAVE_Y + 0.01, RIDGE_Y - (RISE * acrossRidge) / RUN - 0.04);
-    const top = RIDGE_Y + 0.17;
+    const top = RIDGE_Y + FLUE_RISE;
     const height = +(top - bottom).toFixed(3);
     const C = xform([x, baseY + top - height / 2, z]);
     parts.push(

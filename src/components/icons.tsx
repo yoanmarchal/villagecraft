@@ -102,6 +102,13 @@ export const RiverIcon = () => (
   </Icon>
 );
 
+/** Scène animée : le vent. */
+export const MotionIcon = () => (
+  <Icon>
+    <path d="M3 9h11a2.5 2.5 0 1 0-2.4-3.2M3 13h16a2.5 2.5 0 1 1-2.4 3.2M3 17h8a2 2 0 1 1-1.9 2.6" />
+  </Icon>
+);
+
 export const ClearIcon = () => (
   <Icon>
     <path d="M4 7h16M10 11v6M14 11v6" />

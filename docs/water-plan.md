@@ -27,6 +27,6 @@ Le premier plan la faisait passer au bord du village ; décision de l'utilisateu
 
 ## Plus tard, sur décision
 
-- Eau animée, en option et coupée par défaut.
+- ~~Eau animée, en option et coupée par défaut~~ : fait, avec la fumée et le feuillage (bouton « Motion », [rendering.md](rendering.md)).
 - Rivage et falaises, comme Shadeland.
 - Loin du village la maille du terrain est grossière (3 à 4 unités) : la rive dessinée y suit la formule de moins près.

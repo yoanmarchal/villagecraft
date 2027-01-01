@@ -13,6 +13,7 @@ import { riverCells, waterLevelAt } from '../render/river';
 import { Trees } from './Trees';
 import { WalkControls } from './WalkControls';
 import { CameraFloor } from './CameraFloor';
+import { MotionClock } from './MotionClock';
 import { GestureTracker, type GestureState } from './GestureTracker';
 import { QualityGovernor } from './QualityGovernor';
 import { QUALITY_LEVELS } from '../render/qualityBudget';
@@ -176,6 +177,7 @@ const selectCamera = (state: ControlState) => ({
 
 const selectPostFx = (state: ControlState) => ({
   renderStyle: state.renderStyle,
+  animated: state.animated,
   aoEnabled: state.aoEnabled,
   aoIntensity: state.aoIntensity,
   aoRadius: state.aoRadius,
@@ -243,6 +245,7 @@ export function VoxelScene({
   const { dampingFactor, maxPolarAngle, minDistance, maxDistance } = useControlStore(useShallow(selectCamera));
   const {
     renderStyle,
+    animated,
     aoEnabled,
     aoIntensity,
     aoRadius,
@@ -498,6 +501,7 @@ export function VoxelScene({
       <GestureTracker gesture={gestureRef} />
       {/* Mesure refaite à chaque style : ils ne coûtent pas pareil, et la bascule elle-même est lente. */}
       <QualityGovernor key={renderStyle} startLevel={startLevel} onLevel={setQualityLevel} />
+      {animated && <MotionClock />}
       <Terrain
         grassColor={groundColor}
         roughness={groundRoughness}
@@ -509,6 +513,7 @@ export function VoxelScene({
         wear={wear}
         tufts={quality.tufts}
         painted={painted}
+        animated={animated}
       />
       {shownRelief.river && (
         <Water
@@ -518,6 +523,7 @@ export function VoxelScene({
           skyTop={skyTopColor}
           skyHorizon={skyHorizonColor}
           painted={painted}
+          animated={animated}
         />
       )}
       <Trees
@@ -527,6 +533,7 @@ export function VoxelScene({
         relief={shownRelief}
         shadowHalf={shadowHalf}
         painted={painted}
+        animated={animated}
       />
       <GridLines width={gridWidth} depth={gridDepth} relief={shownRelief} />
       {walkWorld ? <WalkControls world={walkWorld} /> : <CameraFloor heightAt={cameraFloor} />}

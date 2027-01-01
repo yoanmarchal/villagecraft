@@ -40,6 +40,8 @@ interface TerrainProps {
   tufts: boolean;
   /** Style peint (paint/toneGlsl.ts). */
   painted: boolean;
+  /** Scène animée (render/motion.ts). */
+  animated: boolean;
 }
 
 export function Terrain({
@@ -53,6 +55,7 @@ export function Terrain({
   wear,
   tufts,
   painted,
+  animated,
 }: TerrainProps) {
   // Étendue de la maille fine : ne dépend que de la taille de la grille, pas de la graine.
   const fine = Math.min(Math.ceil(reliefReach(relief)), reach - 1);
@@ -109,6 +112,7 @@ export function Terrain({
           roughness={roughness}
           wearUniforms={wearUniforms}
           painted={painted}
+          animated={animated}
         />
       )}
     </>
