@@ -236,18 +236,6 @@ export function getExposedFaces(lookup: CellLookup, cell: GridCell): Array<CellF
 }
 
 /**
- * Un coin (dx, dz) ∈ {±1}² est "exposé" si l'un des deux voisins adjacents
- * ou le voisin diagonal est absent. Logique partagée entre le rendu des
- * quoins et la protection des stone patches (elle était dupliquée avant).
- */
-export function isCornerExposed(lookup: CellLookup, cell: GridCell, dx: number, dz: number): boolean {
-  const adj1 = hasOccupiedCell(lookup, cell.x + dx, cell.y, cell.z);
-  const adj2 = hasOccupiedCell(lookup, cell.x, cell.y, cell.z + dz);
-  const diag = hasOccupiedCell(lookup, cell.x + dx, cell.y, cell.z + dz);
-  return !(adj1 && adj2 && diag);
-}
-
-/**
  * Retourne les deux rayons de coin qui bordent `face` (côté négatif puis
  * positif de son axe latéral). Mutualisé entre les pierres apparentes et le
  * dimensionnement des fenêtres/portes (elles étaient dupliquées avant).
@@ -376,54 +364,6 @@ export function getColumnBase(lookup: CellLookup, cell: GridCell): GridCell {
     y -= 1;
   }
   return base;
-}
-
-// =============================================================================
-// Utilitaires de géométrie pour la projection sur les faces arrondies
-// =============================================================================
-
-/**
- * Projette un point latéral t sur la surface réelle d'une face,
- * en tenant compte des coins arrondis.
- *
- * @param t - Position latérale sur la face (-0.5 à 0.5)
- * @param cornerRoundedNeg - True si le coin côté t < 0 est arrondi
- * @param cornerRoundedPos - True si le coin côté t > 0 est arrondi
- * @returns { surfaceZ, rotY } - Profondeur réelle sur la face et rotation tangente
- *
- * Dans le repère local de la face :
- * - t : position latérale (-0.5 à 0.5)
- * - surfaceZ : profondeur de sortie (0 = centre, 0.5 = surface plate)
- * - rotY : rotation tangente pour aligner avec la surface
- */
-export function projectOnFace(t: number, radiusNeg: number, radiusPos: number): { surfaceZ: number; rotY: number } {
-  if (t > 0 && radiusPos > 0.001) {
-    const flatLimit = 0.5 - radiusPos;
-    if (t > flatLimit) {
-      // ⚠️ Clamp : t peut légèrement dépasser le bord de la face (alignement
-      // en grille des pierres) → sans clamp, asin(>1) = NaN qui corrompait
-      // toute la géométrie fusionnée.
-      const dx = Math.min(t - flatLimit, radiusPos); // 0 to radiusPos
-      const dz = Math.sqrt(Math.max(0, radiusPos * radiusPos - dx * dx));
-      const theta = Math.asin(dx / radiusPos);
-      return {
-        surfaceZ: flatLimit + dz,
-        rotY: theta,
-      };
-    }
-  } else if (t < 0 && radiusNeg > 0.001) {
-    const flatLimit = -0.5 + radiusNeg;
-    if (t < flatLimit) {
-      const dx = Math.min(flatLimit - t, radiusNeg); // positive, 0 to radiusNeg
-      const dz = Math.sqrt(Math.max(0, radiusNeg * radiusNeg - dx * dx));
-      const theta = Math.asin(dx / radiusNeg);
-      return {
-        surfaceZ: 0.5 - radiusNeg + dz,
-        rotY: -theta,
-      };
-    }
-  }
-  return { surfaceZ: 0.5, rotY: 0 };
 }
 
 /**

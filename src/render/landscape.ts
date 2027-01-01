@@ -9,7 +9,7 @@
  * ondule doucement vers l'horizon, où le brouillard le fond dans le ciel.
  */
 
-import { createValueNoise } from '../utils/noise';
+import { createValueNoise, hash3 } from '../utils/noise';
 import { FLAT_RELIEF, reliefHeight, type Relief } from './relief';
 import { BANK, riverCentre, riverDistance, WATER_LEVEL, type River } from './river';
 
@@ -21,13 +21,6 @@ const smoothstep = (edge0: number, edge1: number, value: number) => {
   const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 };
-
-/** Hash entier → [0, 1), stable (jamais Math.random : le paysage ne doit pas changer d'un rendu à l'autre). */
-export function hash2(x: number, z: number, salt: number): number {
-  let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(salt, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 /** Hauteur du terrain en (x, z) monde : 0 jusqu'à `flatRadius`, collines au-delà. */
 export function terrainHeight(x: number, z: number, flatRadius: number): number {
@@ -127,8 +120,8 @@ export function scatterTrees(
 
   for (let iz = -steps; iz <= steps; iz += 1) {
     for (let ix = -steps; ix <= steps; ix += 1) {
-      const x = (ix + (hash2(ix, iz, 1) - 0.5) * 0.9) * spacing;
-      const z = (iz + (hash2(ix, iz, 2) - 0.5) * 0.9) * spacing;
+      const x = (ix + (hash3(ix, iz, 1) - 0.5) * 0.9) * spacing;
+      const z = (iz + (hash3(ix, iz, 2) - 0.5) * 0.9) * spacing;
       if (Math.hypot(x, z) > reach) continue;
       const edge = Math.max(Math.abs(x), Math.abs(z)) - half;
       if (edge < TREE_CLEARANCE) continue;
@@ -138,23 +131,23 @@ export function scatterTrees(
       const approach = 0.1 + 0.9 * smoothstep(0, 12, edge - TREE_CLEARANCE);
       // Le nombre d'arbres reste borné : la brume cache que le lointain s'éclaircit.
       const far = Math.min(1, (THICK_REACH / Math.max(1, edge)) ** 2) * (1 - horizon) + horizon;
-      if (hash2(ix, iz, 3) > approach * far * (0.012 + 0.8 * grove)) continue;
+      if (hash3(ix, iz, 3) > approach * far * (0.012 + 0.8 * grove)) continue;
 
-      const conifer = speciesNoise(x * 0.03, z * 0.03) + (hash2(ix, iz, 4) - 0.5) * 0.42 > 0.64;
+      const conifer = speciesNoise(x * 0.03, z * 0.03) + (hash3(ix, iz, 4) - 0.5) * 0.42 > 0.64;
       trees.push({
         kind: conifer
-          ? hash2(ix, iz, 9) < 0.3
+          ? hash3(ix, iz, 9) < 0.3
             ? 'pine'
             : 'conifer'
-          : hash2(ix, iz, 8) < 0.35
+          : hash3(ix, iz, 8) < 0.35
             ? 'slender'
             : 'broadleaf',
         x,
         y: groundHeight(x, z, flatRadius, relief),
         z,
-        scale: 0.75 + hash2(ix, iz, 5) * 0.6,
-        rotation: hash2(ix, iz, 6) * Math.PI * 2,
-        tint: hash2(ix, iz, 7),
+        scale: 0.75 + hash3(ix, iz, 5) * 0.6,
+        rotation: hash3(ix, iz, 6) * Math.PI * 2,
+        tint: hash3(ix, iz, 7),
       });
       if (trees.length >= MAX_TREES) return trees;
     }
@@ -185,8 +178,8 @@ export function scatterUndergrowth(
   const found: Array<LandscapeInstance<UndergrowthKind>> = [];
   for (let iz = -steps; iz <= steps; iz += 1) {
     for (let ix = -steps; ix <= steps; ix += 1) {
-      const x = (ix + hash2(ix, iz, 31) - 0.5) * UNDERGROWTH_SPACING;
-      const z = (iz + hash2(ix, iz, 32) - 0.5) * UNDERGROWTH_SPACING;
+      const x = (ix + hash3(ix, iz, 31) - 0.5) * UNDERGROWTH_SPACING;
+      const z = (iz + hash3(ix, iz, 32) - 0.5) * UNDERGROWTH_SPACING;
       const edge = Math.max(Math.abs(x), Math.abs(z)) - half;
       if (edge < 0 || Math.hypot(x, z) > half + UNDERGROWTH_REACH) continue;
       if (relief.river && riverDistance(relief.river, x, z) < relief.river.half + BANK) continue;
@@ -206,10 +199,10 @@ export function scatterUndergrowth(
         ['bloom', 0.5 * flowers],
         ['grass', 0.03 + 0.4 * meadow],
       ];
-      let draw = hash2(ix, iz, 33) / far;
+      let draw = hash3(ix, iz, 33) / far;
       const pick = chances.find(([, chance]) => (draw -= chance) < 0);
       if (!pick || edge < UNDERGROWTH_CLEARANCE[pick[0]]) continue;
-      const size = hash2(ix, iz, 34);
+      const size = hash3(ix, iz, 34);
       found.push({
         kind: pick[0],
         x,
@@ -217,8 +210,8 @@ export function scatterUndergrowth(
         z,
         // Beaucoup de petits, quelques gros.
         scale: 0.55 + 1.15 * size * size,
-        rotation: hash2(ix, iz, 35) * Math.PI * 2,
-        tint: hash2(ix, iz, 36),
+        rotation: hash3(ix, iz, 35) * Math.PI * 2,
+        tint: hash3(ix, iz, 36),
       });
     }
   }
@@ -240,13 +233,13 @@ function scatterShore(
   const steps = Math.ceil(reach / SHORE_SPACING);
   for (const side of [-1, 1]) {
     for (let i = -steps; i <= steps; i += 1) {
-      const along = (i + hash2(i, side, 41) - 0.5) * SHORE_SPACING;
+      const along = (i + hash3(i, side, 41) - 0.5) * SHORE_SPACING;
       const reeds = smoothstep(0.5, 0.66, thicketNoise(along * 0.5, side * 17));
-      const draw = hash2(i, side, 42);
+      const draw = hash3(i, side, 42);
       const rock = draw > 0.95;
       if (!rock && draw > 0.7 * reeds) continue;
       const { across, slope } = riverCentre(river, along);
-      const out = river.half + (rock ? 0.02 : -0.14) + 0.3 * hash2(i, side, 43);
+      const out = river.half + (rock ? 0.02 : -0.14) + 0.3 * hash3(i, side, 43);
       const over = across + side * out * Math.sqrt(1 + slope * slope);
       const [x, z] = river.axis === 'x' ? [along, over] : [over, along];
       const y = groundHeight(x, z, flatRadius, relief);
@@ -257,9 +250,9 @@ function scatterShore(
         x,
         y,
         z,
-        scale: rock ? 0.25 + 0.4 * hash2(i, side, 44) : 0.7 + 0.7 * hash2(i, side, 44),
-        rotation: hash2(i, side, 45) * Math.PI * 2,
-        tint: hash2(i, side, 46),
+        scale: rock ? 0.25 + 0.4 * hash3(i, side, 44) : 0.7 + 0.7 * hash3(i, side, 44),
+        rotation: hash3(i, side, 45) * Math.PI * 2,
+        tint: hash3(i, side, 46),
       });
     }
   }

@@ -17,6 +17,7 @@ import { boxGeo, prismGeo, stoneBlockGeo } from '../geometryCache';
 import { mul, part, xform, type Part } from '../parts';
 import { riverCentre, RIVER_BED, WATER_LEVEL, type River } from '../river';
 import { PAVING_TOP, type PavedExtent } from './pavingParts';
+import { hash3 } from '../../utils/noise';
 
 /** Deux têtes de pont (cases de rive) sur une même rangée, le long de la grille. */
 export interface BridgeSite {
@@ -42,13 +43,6 @@ const SPACING = 7;
 const STONE_MAT = { roughness: 0.92 };
 /** Toutes les arêtes de `stoneBlockGeo`. */
 const ALL_EDGES = 15;
-
-/** Hash entier → [0, 1), stable. */
-function hash3(a: number, b: number, c: number): number {
-  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 /** Case (x, z) à la position `across` de la rangée `line`. */
 export const bridgeCell = (river: River, line: number, across: number): [number, number] =>
