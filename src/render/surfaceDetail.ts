@@ -99,7 +99,8 @@ export const DETAIL_ALBEDO_APPLY = `
     // Chaque maison a sa carrière (houseTints.ts) : l'écart au gris est creusé, pierre
     // ocre, rosée ou froide, et l'écart de clarté d'une pierre à l'autre aussi.
     float washLuma = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
-    vec3 washHue = diffuseColor.rgb / washLuma;
+    // Extrapolée au bord d'un triangle, une couleur peut être négative : sa racine noircirait toute l'image.
+    vec3 washHue = max(diffuseColor.rgb, 0.0) / washLuma;
     float washStone = vcRagged * smoothstep(0.3, 0.45, washLuma) * (1.0 - smoothstep(0.55, 0.8, washHue.r - washHue.b));
     diffuseColor.rgb = mix(diffuseColor.rgb, washHue * washHue * sqrt(washHue) * washLuma * washLuma * 1.1, washStone);
     // Lavis transparents qui courent d'une pierre ou d'une tuile à l'autre : un

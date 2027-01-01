@@ -1,6 +1,6 @@
 /**
- * Arbres du paysage, hors de la grille (feuillus, conifères), placés par
- * `scatterTrees()` (landscape.ts, déterministe). Décor pur — jamais raycasté :
+ * Paysage hors de la grille : arbres (`scatterTrees()`) et, entre eux, buissons,
+ * rochers, herbes hautes et fleurs (`scatterUndergrowth()`, landscape.ts, déterministe). Décor pur — jamais raycasté :
  * les clics passent par le plan invisible de VoxelScene.
  *
  * Trois niveaux de détail selon la distance à la caméra (treeGeometry.ts), un
@@ -12,12 +12,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { scatterTrees, treeScale, type TreeInstance, type TreeKind } from '../render/landscape';
+import {
+  scatterTrees,
+  scatterUndergrowth,
+  treeScale,
+  type LandscapeInstance,
+  type LandscapeKind,
+} from '../render/landscape';
 import type { Relief } from '../render/relief';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 import { PAINTED_FOLIAGE_ALBEDO } from '../render/paint/foliageGlsl';
-import { paintedBroadleafMiddle, TREE_LOD_DISTANCES, treeShapes, type TreeShapes } from '../render/treeGeometry';
+import {
+  LOD_DISTANCES,
+  paintedBroadleafMiddle,
+  treeShapes,
+  undergrowthShapes,
+  type TreeShapes,
+} from '../render/treeGeometry';
 
 interface TreesProps {
   gridSize: number;
@@ -47,7 +59,6 @@ const FOLIAGE_ALBEDO = `
 
 /** Déplacement de la caméra (unités) au bout duquel on refait la répartition des niveaux. */
 const LOD_STEP = 1.5;
-const [NEAR_SQUARED, MIDDLE_SQUARED] = TREE_LOD_DISTANCES.map((distance) => distance ** 2);
 /** Instance réduite à rien : place d'un arbre dessiné à un autre niveau. */
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -57,7 +68,7 @@ const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
 /** Matrice et teinte de chaque arbre d'une essence, prêtes à copier dans le mesh de son niveau. */
-function placements(trees: TreeInstance[]) {
+function placements(trees: LandscapeInstance[]) {
   return trees.map((tree) => {
     _position.set(tree.x, tree.y - 0.03, tree.z);
     _quaternion.setFromAxisAngle(_up, tree.rotation);
@@ -76,8 +87,8 @@ function placements(trees: TreeInstance[]) {
 }
 
 interface TreeGroupProps {
-  kind: TreeKind;
-  trees: TreeInstance[];
+  kind: LandscapeKind;
+  trees: LandscapeInstance[];
   shapes: TreeShapes;
   material: THREE.Material;
   /** À part : partagé avec un mesh sans teinte par instance, `material` changeait de programme à chaque image. */
@@ -118,11 +129,12 @@ function TreeGroup({ kind, trees, shapes, material, shadowMaterial, shadowHalf }
     // Le lointain garde une place fixe par arbre : on n'y réécrit que ceux qui
     // en sortent ou y rentrent.
     const { x, y, z } = camera.position;
+    const [nearSquared, middleSquared] = LOD_DISTANCES[kind].map((distance) => distance ** 2);
     let closeChanged = first;
     placed.forEach((item, i) => {
       const { tree } = item;
       const squared = (tree.x - x) ** 2 + (tree.y - y) ** 2 + (tree.z - z) ** 2;
-      const level = squared < NEAR_SQUARED ? 0 : squared < MIDDLE_SQUARED ? 1 : 2;
+      const level = squared < nearSquared ? 0 : squared < middleSquared ? 1 : 2;
       if (first) far.setColorAt(i, item.color);
       else if (level === item.level) return;
       if (first || level === 2 || item.level === 2) {
@@ -169,18 +181,23 @@ function TreeGroup({ kind, trees, shapes, material, shadowMaterial, shadowHalf }
           receiveShadow
         />
       ))}
-      <instancedMesh
-        ref={shadow}
-        args={[shapes.shadow, shadowMaterial, placed.length]}
-        frustumCulled={false}
-        castShadow
-      />
+      {shapes.shadow && (
+        <instancedMesh
+          ref={shadow}
+          args={[shapes.shadow, shadowMaterial, placed.length]}
+          frustumCulled={false}
+          castShadow
+        />
+      )}
     </group>
   );
 }
 
 export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted }: TreesProps) {
-  const trees = useMemo(() => scatterTrees(gridSize, flatRadius, reach, relief), [gridSize, flatRadius, reach, relief]);
+  const trees = useMemo(
+    () => [...scatterTrees(gridSize, flatRadius, reach, relief), ...scatterUndergrowth(gridSize, flatRadius, relief)],
+    [gridSize, flatRadius, reach, relief],
+  );
 
   const [assets] = useState(() => {
     const material = new THREE.MeshStandardMaterial({
@@ -199,40 +216,49 @@ export function Trees({ gridSize, flatRadius, reach, relief, shadowHalf, painted
       injectPaint(shader, material);
     };
     const shadowMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    return { material, shadowMaterial, broadleaf: treeShapes('broadleaf'), conifer: treeShapes('conifer') };
+    const shapes: Record<LandscapeKind, TreeShapes> = {
+      broadleaf: treeShapes('broadleaf'),
+      conifer: treeShapes('conifer'),
+      bush: undergrowthShapes('bush'),
+      rock: undergrowthShapes('rock'),
+      grass: undergrowthShapes('grass'),
+      bloom: undergrowthShapes('bloom'),
+    };
+    return { material, shadowMaterial, shapes };
   });
   useLayoutEffect(() => setPainted(assets.material, painted), [assets, painted]);
   // Mi-distance : de grandes feuilles en style peint, construites la première fois qu'il sert.
-  const paintedShapes = useMemo((): Record<TreeKind, TreeShapes> => {
-    if (!painted) return assets;
-    const { levels, shadow } = assets.broadleaf;
-    return { conifer: assets.conifer, broadleaf: { levels: [levels[0], paintedBroadleafMiddle(), levels[2]], shadow } };
+  const shapes = useMemo(() => {
+    if (!painted) return assets.shapes;
+    const { levels, shadow } = assets.shapes.broadleaf;
+    const broadleaf: TreeShapes = { levels: [levels[0], paintedBroadleafMiddle(), levels[2]], shadow };
+    return { ...assets.shapes, broadleaf };
   }, [assets, painted]);
   useEffect(
     () => () => {
-      if (paintedShapes !== assets) paintedShapes.broadleaf.levels[1].dispose();
+      if (shapes !== assets.shapes) shapes.broadleaf.levels[1].dispose();
     },
-    [assets, paintedShapes],
+    [assets, shapes],
   );
   useEffect(
     () => () => {
       assets.material.dispose();
       assets.shadowMaterial.dispose();
-      for (const { levels, shadow } of [assets.broadleaf, assets.conifer])
-        for (const geometry of [...levels, shadow]) geometry.dispose();
+      for (const { levels, shadow } of Object.values(assets.shapes))
+        for (const geometry of [...levels, shadow]) geometry?.dispose();
     },
     [assets],
   );
 
   return (
     <>
-      {(['broadleaf', 'conifer'] as const).map((kind) => (
+      {(Object.keys(shapes) as LandscapeKind[]).map((kind) => (
         <TreeGroup
           // Remonté au changement de style : ses niveaux changent de géométrie.
           key={`${kind}-${painted}`}
           kind={kind}
           trees={trees}
-          shapes={paintedShapes[kind]}
+          shapes={shapes[kind]}
           material={assets.material}
           shadowMaterial={assets.shadowMaterial}
           shadowHalf={shadowHalf}

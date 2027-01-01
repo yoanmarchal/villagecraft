@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_TREES, scatterTrees, terrainHeight, TREE_CLEARANCE } from './landscape';
+import { MAX_TREES, scatterTrees, scatterUndergrowth, terrainHeight, TREE_CLEARANCE } from './landscape';
 
 describe('terrainHeight', () => {
   it('reste parfaitement plat dans la zone où la caméra orbite', () => {
@@ -56,5 +56,22 @@ describe('scatterTrees', () => {
 
   it('reste borné sur la plus grande scène', () => {
     expect(scatterTrees(12, 90, 264).length).toBeLessThanOrEqual(MAX_TREES);
+  });
+});
+
+describe('scatterUndergrowth', () => {
+  const found = scatterUndergrowth(12, 60);
+
+  it('est déterministe, hors de la grille, et sème les quatre sortes', () => {
+    expect(scatterUndergrowth(12, 60)).toEqual(found);
+    for (const { x, z } of found) expect(Math.max(Math.abs(x), Math.abs(z))).toBeGreaterThan(6);
+    for (const kind of ['bush', 'rock', 'grass', 'bloom'])
+      expect(found.filter((item) => item.kind === kind).length).toBeGreaterThan(40);
+  });
+
+  it('reste borné, et garde buissons et rochers à l’écart des façades', () => {
+    expect(scatterUndergrowth(20, 90).length).toBeLessThan(3500);
+    for (const { kind, x, z } of found)
+      if (kind === 'bush' || kind === 'rock') expect(Math.max(Math.abs(x), Math.abs(z))).toBeGreaterThanOrEqual(8.5);
   });
 });

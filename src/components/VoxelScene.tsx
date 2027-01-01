@@ -31,7 +31,7 @@ import { useUiStore } from '../store/uiStore';
 import { GRID_HEIGHT, initialCameraScale, sceneScale, shadowCameraHalfSize } from '../config/gridConfig';
 import { raycastVoxels, targetColumn } from '../utils/voxelRaycast';
 import { createGround, raycastGround } from '../render/ground';
-import { groundHeight, scatterTrees } from '../render/landscape';
+import { groundHeight, scatterTrees, scatterUndergrowth } from '../render/landscape';
 import { isFlatRelief, reliefBound, reliefFor } from '../render/relief';
 import { requestShadowUpdate } from '../render/shadowRefresh';
 import { streetLightMap, updateStreetLight } from '../render/streetLight';
@@ -309,11 +309,14 @@ export function VoxelScene({
   // le village affiché (walk/cellColliders.ts). Le worker ne les construit
   // qu'en mode Explorer : en entrant en promenade, on attend cette livraison.
   const [colliders, setColliders] = useState<Float32Array | null>(null);
-  // Troncs d'arbres : les mêmes que Trees (scatterTrees, déterministe).
+  // Troncs d'arbres et rochers : les mêmes que Trees (semis déterministes).
   const trunks = useMemo(
     () =>
       walking
-        ? treeTrunkBoxes(scatterTrees(Math.max(gridWidth, gridDepth), flatRadius, landscapeReach, shownRelief))
+        ? treeTrunkBoxes([
+            ...scatterTrees(Math.max(gridWidth, gridDepth), flatRadius, landscapeReach, shownRelief),
+            ...scatterUndergrowth(Math.max(gridWidth, gridDepth), flatRadius, shownRelief),
+          ])
         : [],
     [walking, gridWidth, gridDepth, flatRadius, landscapeReach, shownRelief],
   );

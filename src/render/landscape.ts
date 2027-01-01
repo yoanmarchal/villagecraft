@@ -47,9 +47,12 @@ export function groundHeight(x: number, z: number, flatRadius: number, relief: R
 }
 
 export type TreeKind = 'broadleaf' | 'conifer';
+/** Ce qui pousse ou affleure entre les arbres. */
+export type UndergrowthKind = 'bush' | 'rock' | 'grass' | 'bloom';
+export type LandscapeKind = TreeKind | UndergrowthKind;
 
-export interface TreeInstance {
-  kind: TreeKind;
+export interface LandscapeInstance<Kind extends LandscapeKind = LandscapeKind> {
+  kind: Kind;
   x: number;
   y: number;
   z: number;
@@ -61,6 +64,8 @@ export interface TreeInstance {
   tint: number;
 }
 
+export type TreeInstance = LandscapeInstance<TreeKind>;
+
 /**
  * Tronc de chaque essence, dans le repère de l'arbre (avant mise à
  * l'échelle) : rayons au pied et en tête, hauteur. Partagé par le rendu
@@ -71,8 +76,11 @@ export const TREE_TRUNKS: Record<TreeKind, { radius: number; top: number; height
   conifer: { radius: 0.1, top: 0.045, height: 1 },
 };
 
+/** Boîte d'un rocher à l'échelle 1 (repère local), pour le rendu et les collisions. */
+export const ROCK_SIZE = { radius: 0.34, height: 0.36 };
+
 /** Échelle d'un arbre : horizontale (`girth`, son tronc s'épaissit avec la teinte) et verticale. */
-export function treeScale(tree: Pick<TreeInstance, 'kind' | 'scale' | 'tint'>): { girth: number; height: number } {
+export function treeScale(tree: Pick<LandscapeInstance, 'kind' | 'scale' | 'tint'>): { girth: number; height: number } {
   return { girth: tree.scale * (0.85 + tree.tint * 0.3), height: tree.scale * (tree.kind === 'conifer' ? 1.25 : 1) };
 }
 
@@ -124,4 +132,66 @@ export function scatterTrees(
     }
   }
   return trees;
+}
+
+/** Rien ne pousse plus près du bord de la grille (cases) : on y passe, et un buisson masquerait les façades. */
+const UNDERGROWTH_CLEARANCE: Record<UndergrowthKind, number> = { bush: 3, rock: 2.5, grass: 0.8, bloom: 0.8 };
+/** Au-delà (cases depuis le bord de la grille), la brume et la distance effacent ces détails. */
+const UNDERGROWTH_REACH = 42;
+const UNDERGROWTH_SPACING = 0.95;
+const thicketNoise = createValueNoise(611953);
+const rubbleNoise = createValueNoise(86028121);
+
+/**
+ * Entre les arbres : buissons en lisière des bosquets et en fourrés, rochers
+ * par affleurements, herbes hautes et fleurs par plaques. Sans eux, la prairie
+ * est un tapis vide entre le village et l'horizon.
+ */
+export function scatterUndergrowth(
+  gridSize: number,
+  flatRadius: number,
+  relief: Relief = FLAT_RELIEF,
+): Array<LandscapeInstance<UndergrowthKind>> {
+  const half = gridSize / 2;
+  const steps = Math.ceil((half + UNDERGROWTH_REACH) / UNDERGROWTH_SPACING);
+  const found: Array<LandscapeInstance<UndergrowthKind>> = [];
+  for (let iz = -steps; iz <= steps; iz += 1) {
+    for (let ix = -steps; ix <= steps; ix += 1) {
+      const x = (ix + hash2(ix, iz, 31) - 0.5) * UNDERGROWTH_SPACING;
+      const z = (iz + hash2(ix, iz, 32) - 0.5) * UNDERGROWTH_SPACING;
+      const edge = Math.max(Math.abs(x), Math.abs(z)) - half;
+      if (edge < 0 || Math.hypot(x, z) > half + UNDERGROWTH_REACH) continue;
+
+      const forest = forestNoise(x * 0.045, z * 0.045);
+      const fringe = smoothstep(0.34, 0.46, forest) * (1 - smoothstep(0.55, 0.7, forest));
+      const thicket = smoothstep(0.66, 0.74, thicketNoise(x * 0.11, z * 0.11));
+      const rubble = smoothstep(0.72, 0.8, rubbleNoise(x * 0.12, z * 0.12));
+      const meadow = smoothstep(0.42, 0.72, thicketNoise(x * 0.21 + 40, z * 0.21 + 9));
+      const flowers = smoothstep(0.55, 0.68, rubbleNoise(x * 0.15 + 23, z * 0.15 + 71));
+      // Plus clairsemé au loin : là-bas, seul un point sur deux se distingue encore.
+      const far = 1 - 0.75 * smoothstep(6, UNDERGROWTH_REACH, edge);
+
+      const chances: Array<[UndergrowthKind, number]> = [
+        ['bush', 0.004 + 0.07 * fringe + 0.5 * thicket],
+        ['rock', 0.005 + 0.3 * rubble],
+        ['bloom', 0.5 * flowers],
+        ['grass', 0.03 + 0.4 * meadow],
+      ];
+      let draw = hash2(ix, iz, 33) / far;
+      const pick = chances.find(([, chance]) => (draw -= chance) < 0);
+      if (!pick || edge < UNDERGROWTH_CLEARANCE[pick[0]]) continue;
+      const size = hash2(ix, iz, 34);
+      found.push({
+        kind: pick[0],
+        x,
+        y: groundHeight(x, z, flatRadius, relief),
+        z,
+        // Beaucoup de petits, quelques gros.
+        scale: 0.55 + 1.15 * size * size,
+        rotation: hash2(ix, iz, 35) * Math.PI * 2,
+        tint: hash2(ix, iz, 36),
+      });
+    }
+  }
+  return found;
 }

@@ -10,17 +10,24 @@
 
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { TREE_TRUNKS, type TreeKind } from './landscape';
+import { ROCK_SIZE, TREE_TRUNKS, type LandscapeKind, type TreeKind, type UndergrowthKind } from './landscape';
 
 export interface TreeShapes {
-  /** Du plus détaillé au plus simple, voir `TREE_LOD_DISTANCES`. */
+  /** Du plus détaillé au plus simple, voir `LOD_DISTANCES`. */
   levels: readonly [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
-  /** Porte l'ombre de tous les niveaux, un peu en retrait du feuillage pour ne pas le tacher. */
-  shadow: THREE.BufferGeometry;
+  /** Porte l'ombre de tous les niveaux, un peu en retrait du feuillage pour ne pas le tacher ; `null` : trop fin pour la carte. */
+  shadow: THREE.BufferGeometry | null;
 }
 
 /** Distance caméra où finit le niveau 0, puis le niveau 1. */
-export const TREE_LOD_DISTANCES = [27, 48] as const;
+export const LOD_DISTANCES: Record<LandscapeKind, readonly [number, number]> = {
+  broadleaf: [27, 48],
+  conifer: [27, 48],
+  bush: [9, 21],
+  rock: [14, 28],
+  grass: [8, 18],
+  bloom: [8, 18],
+};
 
 const TRUNK_COLOR = new THREE.Color('#564c40');
 const BROADLEAF_COLOR = new THREE.Color('#5f7d3c');
@@ -333,7 +340,7 @@ export function paintedBroadleafMiddle(): THREE.BufferGeometry {
   return withFoliage(volume, foliage);
 }
 
-export function treeShapes(kind: TreeKind): TreeShapes {
+export function treeShapes(kind: TreeKind): TreeShapes & { shadow: THREE.BufferGeometry } {
   if (kind === 'broadleaf') {
     return {
       levels: [
@@ -352,4 +359,168 @@ export function treeShapes(kind: TreeKind): TreeShapes {
     ],
     shadow: solid([trunkOf(kind, 4), ...cones(6, 10, 0.72, 1)]),
   };
+}
+
+/** Masses d'un buisson : centre et rayon ; posées au sol, sans tronc. */
+const BUSH_BLOBS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0, 0.24, 0, 0.3],
+  [0.3, 0.16, 0.08, 0.21],
+  [-0.24, 0.17, 0.16, 0.22],
+  [-0.06, 0.15, -0.28, 0.2],
+];
+const BUSH_COLOR = new THREE.Color('#4f7440');
+const bushShade = (y: number) => 0.42 + 0.62 * smoothstep(y, 0, 0.5);
+
+/** Feuillage d'un buisson : `density` rameaux par unité de surface, feuilles de longueur `size`. */
+function bush(density: number, size: number, detail: number, masses = BUSH_BLOBS.length): THREE.BufferGeometry {
+  const core = solid(
+    BUSH_BLOBS.slice(0, masses).map(([x, y, z, radius]) =>
+      paint(
+        new THREE.IcosahedronGeometry(radius * 0.8, detail).scale(1, 0.85, 1).translate(x, y, z),
+        BUSH_COLOR,
+        (h) => 0.7 * bushShade(h),
+      ),
+    ),
+  );
+  const foliage = new Foliage();
+  const out = new THREE.Vector3();
+  const base = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  const centre = new THREE.Vector3(0, 0.05, 0);
+  BUSH_BLOBS.forEach(([bx, by, bz, radius], b) => {
+    const leaves = Math.round(density * radius * radius);
+    for (let i = 0; i < leaves; i += 1) {
+      const v = 1 - (1.5 * (i + 0.5)) / leaves; // pas dessous
+      const ring = Math.sqrt(Math.max(0, 1 - v * v));
+      const turn = i * 2.39996 + b;
+      out.set(Math.cos(turn) * ring, v, Math.sin(turn) * ring);
+      const reach = radius * (0.8 + 0.3 * hash(i, b, 41));
+      base.set(bx + out.x * reach, Math.max(0.02, by + out.y * reach * 0.85), bz + out.z * reach);
+      normal.copy(base).sub(centre).normalize().lerp(out, 0.5).normalize();
+      const a = hash(i, b, 42) * Math.PI * 2;
+      across.set(Math.cos(a), hash(i, b, 43) - 0.4, Math.sin(a)).normalize();
+      along.copy(across).addScaledVector(out, 0.5).normalize();
+      across.crossVectors(along, normal).normalize();
+      const length = size * (0.75 + 0.5 * hash(i, b, 44));
+      const tone = bushShade(base.y) * (0.85 + 0.4 * hash(i, b, 45));
+      const at = (t: number, w: number) =>
+        base
+          .clone()
+          .addScaledVector(along, length * t)
+          .addScaledVector(across, length * w);
+      foliage.fan([at(-0.4, 0), at(0.1, 0.34), at(0.6, 0), at(0.1, -0.34)], normal, BUSH_COLOR, [
+        tone,
+        tone,
+        tone,
+        tone,
+      ]);
+    }
+  });
+  return withFoliage(core, foliage);
+}
+
+const ROCK_COLOR = new THREE.Color('#a3957d');
+
+/**
+ * Affleurement : un gros bloc et ses éclats. Chaque bloc est une boule coupée
+ * par quelques plans : de grandes facettes franches, comme la pierre du village.
+ */
+function rock(detail: number, stones: number): THREE.BufferGeometry {
+  const parts = (
+    [
+      [0, 0, ROCK_SIZE.radius, ROCK_SIZE.height, 1],
+      [0.36, 0.14, 0.17, 0.17, 2],
+      [-0.2, 0.34, 0.12, 0.1, 3],
+    ] as const
+  )
+    .slice(0, stones)
+    .map(([x, z, radius, height, seed]) => {
+      const ball = new THREE.IcosahedronGeometry(1, detail);
+      const position = ball.attributes.position;
+      const planes = Array.from({ length: 7 }, (_, i) => {
+        const a = (i / 7) * Math.PI * 2 + hash(i, seed, 51);
+        const normal = new THREE.Vector3(Math.cos(a), i % 2 ? 0.75 : 0.15, Math.sin(a)).normalize();
+        return { normal, distance: 0.66 + 0.24 * hash(i, seed, 52) };
+      });
+      // Dessus plat, un peu penché.
+      planes.push({ normal: new THREE.Vector3(0.22, 1, -0.16).normalize(), distance: 0.74 });
+      const p = new THREE.Vector3();
+      for (let k = 0; k < position.count; k += 1) {
+        p.fromBufferAttribute(position, k);
+        for (const { normal, distance } of planes) {
+          const over = p.dot(normal) - distance;
+          if (over > 0) p.addScaledVector(normal, -over);
+        }
+        position.setXYZ(k, x + p.x * radius, Math.max(-0.06, p.y * height * 1.25), z + p.z * radius * 0.85);
+      }
+      // `IcosahedronGeometry` n'est pas indexée : chaque facette garde sa normale.
+      ball.deleteAttribute('uv');
+      ball.computeVertexNormals();
+      return paint(ball, ROCK_COLOR, (y) => 0.62 + 0.42 * smoothstep(y, 0, height * 0.9));
+    });
+  const merged = mergeGeometries(parts);
+  // Une facette écrasée par un plan de coupe n'a plus de normale : un pixel invalide noircit toute l'image.
+  const normals = merged.attributes.normal;
+  const index: number[] = [];
+  for (let k = 0; k < normals.count; k += 3)
+    if (Math.hypot(normals.getX(k), normals.getY(k), normals.getZ(k)) > 0.5) index.push(k, k + 1, k + 2);
+  merged.setIndex(index);
+  for (const part of parts) part.dispose();
+  return merged;
+}
+
+const GRASS_COLOR = new THREE.Color('#6c8a3e');
+/** Têtes des fleurs, une espèce par tige ; jamais plus vertes que rouges : le shader y verrait des feuilles. */
+const BLOOM_COLORS = ['#efe8d8', '#e0a93a', '#a58fd0'].map((color) => new THREE.Color(color));
+
+/** Herbes hautes : des brins larges, courbés, qui se lisent comme des coups de pinceau ; `blooms` : tiges fleuries. */
+function tallGrass(blades: number, blooms: number): THREE.BufferGeometry {
+  const foliage = new Foliage();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < blades; i += 1) {
+    const a = i * 2.39996;
+    const root = 0.13 * Math.sqrt((i + 0.5) / blades);
+    const height = (blooms > 0 ? 0.16 : 0.26) * (0.6 + 0.6 * hash(i, blades, 61));
+    const lean = height * (0.25 + 0.55 * hash(i, blades, 62));
+    const width = 0.016 + 0.012 * hash(i, blades, 63);
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    const at = (out: number, y: number, w: number) =>
+      new THREE.Vector3(dx * (root + out) - dz * w, y, dz * (root + out) + dx * w);
+    foliage.fan(
+      [at(0, -0.03, -width), at(0, -0.03, width), at(lean * 0.4, height * 0.62, width * 0.8), at(lean, height, 0)],
+      up,
+      GRASS_COLOR,
+      [0.55, 0.55, 0.9, 1.15],
+    );
+  }
+  for (let i = 0; i < blooms; i += 1) {
+    const a = i * 2.39996 + 1;
+    const out = 0.2 * Math.sqrt((i + 0.5) / blooms);
+    const head = new THREE.Vector3(Math.cos(a) * out, 0.15 + 0.1 * hash(i, blooms, 64), Math.sin(a) * out);
+    const petal = 0.022 + 0.01 * hash(i, blooms, 65);
+    const corner = (t: number) =>
+      head.clone().add(new THREE.Vector3(Math.cos(t) * petal, 0.012 * Math.sin(t * 2), Math.sin(t) * petal));
+    foliage.fan(
+      [0, 1, 2, 3, 4].map((k) => corner((k / 5) * Math.PI * 2)),
+      up,
+      BLOOM_COLORS[Math.floor(hash(i, blooms, 66) * BLOOM_COLORS.length)],
+      [1, 1, 1, 1, 1],
+    );
+  }
+  return foliage.build();
+}
+
+export function undergrowthShapes(kind: UndergrowthKind): TreeShapes {
+  switch (kind) {
+    case 'bush':
+      return { levels: [bush(2200, 0.11, 1), bush(560, 0.16, 0), bush(110, 0.24, 0, 3)], shadow: bush(0, 1, 0, 3) };
+    case 'rock':
+      return { levels: [rock(2, 3), rock(1, 3), rock(0, 1)], shadow: rock(1, 3) };
+    case 'grass':
+      return { levels: [tallGrass(24, 0), tallGrass(11, 0), tallGrass(4, 0)], shadow: null };
+    case 'bloom':
+      return { levels: [tallGrass(14, 14), tallGrass(5, 9), tallGrass(0, 5)], shadow: null };
+  }
 }

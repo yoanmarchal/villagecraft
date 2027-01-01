@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paintedBroadleafMiddle, treeShapes } from './treeGeometry';
+import { paintedBroadleafMiddle, treeShapes, undergrowthShapes } from './treeGeometry';
 
 const triangles = (geometry: { index: { count: number } | null }) => geometry.index!.count / 3;
 
@@ -38,5 +38,26 @@ describe('paintedBroadleafMiddle', () => {
     for (const geometry of [painted, plain]) geometry.computeBoundingBox();
     expect(Math.abs(painted.boundingBox!.max.y - plain.boundingBox!.max.y)).toBeLessThan(0.3);
     expect([...painted.attributes.position.array].every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe.each(['bush', 'rock', 'grass', 'bloom'] as const)('undergrowthShapes(%s)', (kind) => {
+  const { levels, shadow } = undergrowthShapes(kind);
+
+  it('tient son budget de triangles à chaque niveau', () => {
+    expect(triangles(levels[0])).toBeLessThan(2200);
+    expect(triangles(levels[1])).toBeLessThan(520);
+    expect(triangles(levels[2])).toBeLessThan(200);
+  });
+
+  it('ne dessine aucune facette sans normale : un pixel invalide noircit toute l’image', () => {
+    for (const geometry of shadow ? [...levels, shadow] : levels) {
+      const { normal, position } = geometry.attributes;
+      for (const i of geometry.index!.array) {
+        const length = Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i));
+        expect(length).toBeGreaterThan(0.5);
+        expect(Number.isFinite(position.getX(i) + position.getY(i) + position.getZ(i))).toBe(true);
+      }
+    }
   });
 });

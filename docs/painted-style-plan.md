@@ -196,6 +196,8 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - **Risque** : l'anneau de touffes plus large a déjà coûté 8 %. Densité liée à `qualityBudget.ts`.
 - **Validé si** : plus aucune grande zone nue dans la vue d'ensemble, à 5 % d'images par seconde près.
 
+**Fait** : `scatterUndergrowth()` ([landscape.ts](../src/render/landscape.ts)) sème buissons (fourrés et lisières), rochers à facettes, herbes hautes et fleurs jusqu'à 42 cases du village, dans les deux styles, avec les niveaux de détail des arbres. Le promeneur contourne les rochers et traverse le reste. Coût : environ −5 % d'images par seconde en peint 12 × 12, rien de mesurable ailleurs. Écarts : pas de tache au pied des herbes (leur base est assombrie à la place), et les petites touffes de `GrassTufts` restent près du village.
+
 ### C. Arbres
 
 - Feuillus redessinés : tronc fourchu, 5 ou 6 masses séparées par du vide, silhouettes variées.
