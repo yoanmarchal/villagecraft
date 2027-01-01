@@ -27,6 +27,7 @@ import { createReliefUniforms, type ReliefUniforms } from './reliefUniforms';
 import { FLOOR_T } from './geometryCache';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';
 import { injectPaint } from './paint/toneGlsl';
+import { injectStreetLight } from './streetLight';
 import {
   DETAIL_ALBEDO_APPLY,
   DETAIL_FRAGMENT_DECLARATIONS,
@@ -285,6 +286,12 @@ export function createGrowMaterialSet(
     injectInterior(shader, interiorLight);
     if (detail) {
       injectDetail(shader, relief);
+      // Pavés et marches, au ras du sol : les pièces ont leur lampe, et un mur éclairé d'en bas semblait brûler.
+      injectStreetLight(
+        shader,
+        `(1.0 - step(0.5, vInteriorMode)) * smoothstep(0.4, 0.7, vInteriorNormal.y)
+          * (1.0 - smoothstep(0.15, 0.4, vDetailPos.y - vcGroundHeight(vDetailPos.xz)))`,
+      );
       injectPaint(shader, material);
     }
     material.userData.shader = shader;

@@ -1,6 +1,6 @@
 # Plan : rendu peint inspiré de Shadeland
 
-Statut : **étapes 0 à 9 faites** (bouton « Painted » de la barre d'outils) ; reste à mesurer sur un vrai téléphone et à choisir le style par défaut. Choix faits : le style peint est une option à côté du réaliste, qui reste le style par défaut, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
+Statut : **première passe faite** (étapes 0 à 9, bouton « Painted » de la barre d'outils) : la technique est en place, le résultat n'est pas encore au niveau de Shadeland. **La suite est la [seconde passe](#seconde-passe--remplir-et-contraster)**, en fin de fichier. Choix faits : le style peint est une option à côté du réaliste, qui reste le style par défaut, l'encre sera discrète, l'image reste fixe au repos. Source : [xikhar/shadeland](https://github.com/xikhar/shadeland) (MIT, lu au commit 45ccfc1). Le détail des techniques et leurs valeurs sont dans la référence du skill (`painted-rendering`, hors dépôt). L'interface, l'eau, la plage, les palmiers, les poissons et la sculpture du terrain sont hors sujet.
 
 ## Ce que l'analyse a montré
 
@@ -162,3 +162,64 @@ Objectif inchangé : 60 images/s, 45 au minimum. Piste de gain à mesurer : la t
 1. **Style** : option à côté du réaliste jusqu'à l'étape 9 (recommandé), ou remplacement direct.
 2. **Encre** : discrète comme Shadeland (recommandé), ou plus marquée, façon bande dessinée.
 3. **Immobile au repos** (recommandé), ou vent et nuages animés, au prix d'un rendu continu et de la batterie.
+
+## Seconde passe : remplir et contraster
+
+Comparaison de nos captures avec `screenshot.jpg` de Shadeland, après la première passe :
+
+| Ce qu'on voit chez nous                                   | Chez Shadeland                                                    | Étape |
+| --------------------------------------------------------- | ----------------------------------------------------------------- | ----- |
+| Murs presque tous du même blanc, pierre à peine modelée   | ocre, crème, gris violacé sur une même falaise                    | A     |
+| Soleil et ombre proches ; nuit grise et plate             | lumière dorée contre ombre violette                               | A     |
+| Plaine vide : herbe nue entre le village et la brume      | buissons, rochers, herbes hautes, fleurs partout                  | B     |
+| Arbres isolés, en boule sur un bâton                      | bosquets serrés, masses de feuilles avec du vide, troncs fourchus | C     |
+| Encre absente de la vue d'ensemble, d'épaisseur constante | contour des masses visible de loin, trait qui gonfle et s'affine  | D     |
+| Village sans trace de vie                                 | (sans équivalent ; demandé par l'audit réalisme)                  | E     |
+
+Points de la première passe sautés ou réduits, repris ici : palette de lavis par maison (étape 2), tache au pied des touffes et touffes lointaines (3), rochers et buissons (4), numéro d'encre par maison et épaisseur variable (6), teintes d'ombre propres à chaque ambiance (8).
+
+### A. Couleur et contraste
+
+- Trois ou quatre palettes de pierre (crème, ocre, gris rosé, gris froid), une par maison, et un écart plus large d'une pierre à l'autre. Dans le shader seulement : le réaliste ne bouge pas.
+- Soleil plus doré, ombre plus violette et plus sombre ; verts moins uniformes.
+- Réglage à la main pour chaque ambiance, surtout la nuit : sol plus bleu et plus sombre, fenêtres qui ressortent, tache de lumière chaude au pied des fenêtres éclairées.
+- **Fichiers** : `paintLight.ts`, `toneGlsl.ts`, `surfaceDetail.ts`, `growMaterial.ts`.
+- **Validé si** : deux maisons voisines se distinguent dans la vue d'ensemble, et les fenêtres sont le point le plus clair de la nuit.
+
+**Fait.** La pierre de chaque maison creuse l'écart de `houseTints.ts` (crème, ocre, rosée, froide), dans le shader peint. Soleil doré, ombre violette, nuit bleue et plus sombre (`paintLight.ts`). Les fenêtres du rez-de-chaussée éclairent la rue dans **les deux styles** ([streetLight.ts](../src/render/streetLight.ts)) : une carte d'un texel par case, rien le jour ; les murs n'en reçoivent pas (éclairés d'en bas, ils semblaient brûler). Coût en peint : 4 à 8 % d'images par seconde, avant un dernier allègement ; réaliste : dans le bruit. Ce qui manque encore : face au soleil, dans la vue d'ensemble, les façades voisines restent proches ; l'écart se voit surtout à l'ombre et de près.
+
+### B. Prairie habitée
+
+- Buissons et rochers à facettes semés par plaques, rochers colorés comme la pierre. Instanciés, avec une version simple au loin.
+- Touffes et fleurs plus loin du village, plus grandes et moins nombreuses avec la distance ; tache sombre à leur pied.
+- **Fichiers** : `landscape.ts` (semis, testé), `GrassTufts.tsx`, un composant pour buissons et rochers, `src/walk/` (collision des rochers).
+- **Risque** : l'anneau de touffes plus large a déjà coûté 8 %. Densité liée à `qualityBudget.ts`.
+- **Validé si** : plus aucune grande zone nue dans la vue d'ensemble, à 5 % d'images par seconde près.
+
+### C. Arbres
+
+- Feuillus redessinés : tronc fourchu, 5 ou 6 masses séparées par du vide, silhouettes variées.
+- Semis en bosquets serrés avec des clairières, au lieu d'arbres régulièrement espacés ; buissons en lisière.
+- **Fichiers** : `treeGeometry.ts`, `landscape.ts`, `Trees.tsx`, `treeColliders.ts`.
+- **Risque** : la forme et le semis sont partagés avec le style réaliste, voir la question 1.
+- **Validé si** : aucun arbre « boule sur un bâton » à mi-distance, budget de triangles testé conservé.
+
+### D. Encre qui se voit
+
+- Contour extérieur des maisons et des arbres visible dans la vue d'ensemble ; les joints de pierre restent effacés au loin.
+- Limite entre deux maisons qui se touchent : numéro par maison, si l'octet de sommet ne ralentit pas le clic.
+- Épaisseur variable sur PC, version actuelle sur téléphone.
+- **Fichiers** : `Ink.tsx`, puis `buildVillage.ts` et `growMaterial.ts` si le numéro est retenu.
+- **Validé si** : le trait se lit à 1280 × 720 sans zoomer et ne scintille pas en orbite.
+
+### E. Détails de vie
+
+- Linge tendu entre deux façades, potagers, barrières, bûches ; immobiles, déterministes, dans les deux styles.
+- **Fichiers** : `propsParts.ts`, `cellColliders.ts`.
+- **Validé si** : le clic en 20 × 20 ne dépasse pas +5 %.
+
+### F. Contrôles finaux
+
+- Écart entre la première image peinte et les suivantes (0,2 % des pixels) : trouver la cause.
+- Essai sur un vrai téléphone en 20 × 20, puis choix du style par défaut.
+- Mêmes contrôles qu'à la première passe. Une étape n'est « faite » que si son critère est vérifié sur une capture placée à côté de celle de Shadeland, et les écarts sont dits dans le compte rendu.

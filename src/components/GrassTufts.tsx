@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { GRASS_ALBEDO, scatterTufts, TUFT_FADE, TUFT_HEIGHT, tuftsInSight, WEAR_GLSL } from '../render/grass';
 import type { Relief } from '../render/relief';
 import type { WearUniforms } from '../render/wearUniforms';
+import { injectStreetLight } from '../render/streetLight';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 
@@ -124,6 +125,7 @@ export function GrassTufts({
             transformed *= (1.0 - smoothstep(0.35, 0.75, tuftWear)) * (1.0 - tuftFar);
           }`,
       );
+      injectStreetLight(shader);
       injectPaint(shader, blades);
     };
     return { geometry: tuftGeometry(), material: blades };

@@ -2,7 +2,7 @@ import { OrbitControls } from '@react-three/drei';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Color, MathUtils, type DirectionalLight } from 'three';
 import { useShallow } from 'zustand/react/shallow';
-import type { GridCell } from '../types';
+import { BlockType, type GridCell } from '../types';
 import { VillageMeshes } from './VillageMeshes';
 import { PlacementPreview } from './PlacementPreview';
 import { SkyDome } from './SkyDome';
@@ -34,6 +34,7 @@ import { createGround, raycastGround } from '../render/ground';
 import { groundHeight, scatterTrees } from '../render/landscape';
 import { isFlatRelief, reliefBound, reliefFor } from '../render/relief';
 import { requestShadowUpdate } from '../render/shadowRefresh';
+import { streetLightMap, updateStreetLight } from '../render/streetLight';
 import { paintLight } from '../render/paint/paintLight';
 import { paintUniforms } from '../render/paint/toneGlsl';
 import type { TerrainShape } from '../terrainShape';
@@ -51,6 +52,8 @@ const PAINTED_GRADE = { contrast: 1.16, saturation: 0.98 };
 /** Une peinture n'a ni objectif ni halo : bloom et vignette réduits. */
 const PAINTED_BLOOM = 0.6;
 const PAINTED_VIGNETTE = 0.5;
+/** La nuit peinte a déjà ses bleus (paintLight.ts) : la vision nocturne les grisait. */
+const PAINTED_NIGHT = 0.3;
 const PAPER_STRENGTH = 0.13;
 /** Pierre éclairée qui renvoie sa lumière dans les rues (skyLightColors). */
 const STONE_BOUNCE = '#c9b594';
@@ -286,6 +289,18 @@ export function VoxelScene({
     const built = new Set(cells.filter(({ y }) => y === 0).map(({ x, z }) => `${x},${z}`));
     return wearMap((x, z) => built.has(`${x},${z}`), gridWidth, gridDepth);
   }, [cells, gridWidth, gridDepth]);
+  const streetLight = useMemo(() => {
+    const footprint = cells.filter(({ y }) => y === 0);
+    const built = new Set(footprint.map(({ x, z }) => `${x},${z}`));
+    const windows = footprint
+      .filter(({ type }) => type === BlockType.WallWithWindow)
+      .map(({ x, z }) => {
+        const [worldX, , worldZ] = toWorldPosition(x, 0, z);
+        return { x, z, lift: ground.baseAt(x, z) - ground.heightAt(worldX, worldZ) };
+      });
+    return streetLightMap((x, z) => built.has(`${x},${z}`), windows, gridWidth, gridDepth);
+  }, [cells, ground, toWorldPosition, gridWidth, gridDepth]);
+  useLayoutEffect(() => updateStreetLight(streetLight), [streetLight]);
   const cameraFloor = useMemo(
     () => (x: number, z: number) => groundHeight(x, z, flatRadius, shownRelief),
     [flatRadius, shownRelief],
@@ -469,7 +484,8 @@ export function VoxelScene({
       <ScreenshotBridge />
       <CameraBridge />
       <GestureTracker gesture={gestureRef} />
-      <QualityGovernor startLevel={startLevel} onLevel={setQualityLevel} />
+      {/* Mesure refaite à chaque style : ils ne coûtent pas pareil, et la bascule elle-même est lente. */}
+      <QualityGovernor key={renderStyle} startLevel={startLevel} onLevel={setQualityLevel} />
       <Terrain
         grassColor={groundColor}
         roughness={groundRoughness}
@@ -573,7 +589,7 @@ export function VoxelScene({
         <ColorGrade
           contrast={painted ? PAINTED_GRADE.contrast : GRADE_CONTRAST}
           saturation={painted ? PAINTED_GRADE.saturation : GRADE_SATURATION}
-          night={nightAmount(skyTopColor)}
+          night={nightAmount(skyTopColor) * (painted ? PAINTED_NIGHT : 1)}
         />
         {noiseOpacity <= 0 ? (
           <></>

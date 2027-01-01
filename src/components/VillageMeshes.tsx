@@ -23,6 +23,7 @@ import {
 import { matKey, type MaterialSpec } from '../render/parts';
 import { pickRenderSettings } from '../render/renderSettings';
 import type { Relief } from '../render/relief';
+import { streetLightUniforms } from '../render/streetLight';
 import { setPainted } from '../render/paint/toneGlsl';
 import { requestShadowUpdate, takeShadowUpdate } from '../render/shadowRefresh';
 import {
@@ -49,6 +50,8 @@ const GLASS_GLOW_INTENSITY = 0.06;
 const INTERIOR_DAY_COLOR = '#fff3e3';
 /** Intensité de la lampe des pièces à `windowGlow` = 1 (× albédo des surfaces). */
 const INTERIOR_LAMP_INTENSITY = 0.9;
+/** Lueur des fenêtres sur la rue à `windowGlow` = 1 (streetLight.ts). */
+const STREET_LIGHT_INTENSITY = 1;
 /**
  * Teinte de la lampe des pièces : plus pâle que la lueur des vitres. Aussi
  * saturée qu'elle, elle noyait tout l'intérieur dans le même orange — bois,
@@ -291,6 +294,7 @@ export function VillageMeshes({
       .multiplyScalar(interiorFill * (1 - windowGlow))
       .add(new THREE.Color(INTERIOR_LAMP_COLOR).multiplyScalar(windowGlow * INTERIOR_LAMP_INTENSITY));
     for (const set of materials.values()) set.interiorLight.value.copy(light);
+    streetLightUniforms.uStreetGlow.value.set(INTERIOR_LAMP_COLOR).multiplyScalar(windowGlow * STREET_LIGHT_INTENSITY);
     invalidate();
   }, [materials, interiorFill, windowGlow, invalidate]);
 

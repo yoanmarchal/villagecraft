@@ -17,6 +17,7 @@ import { reliefReach, type Relief } from '../render/relief';
 import { applyRelief, terrainMesh } from '../render/terrainMesh';
 import { GRASS_ALBEDO, WEAR_GLSL, type WearMap } from '../render/grass';
 import { createWearUniforms, updateWearUniforms } from '../render/wearUniforms';
+import { injectStreetLight } from '../render/streetLight';
 import { injectWorldDetail } from '../render/surfaceDetail';
 import { injectPaint, setPainted } from '../render/paint/toneGlsl';
 import { GrassTufts } from './GrassTufts';
@@ -75,6 +76,7 @@ export function Terrain({
     const grass = new THREE.MeshStandardMaterial();
     grass.onBeforeCompile = (shader) => {
       injectWorldDetail(shader, { albedo: GRASS_ALBEDO, declarations: WEAR_GLSL, uniforms: { ...wearUniforms } });
+      injectStreetLight(shader);
       injectPaint(shader, grass);
     };
     return grass;

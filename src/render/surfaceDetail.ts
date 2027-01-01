@@ -96,6 +96,12 @@ export const DETAIL_ALBEDO_APPLY = `
     vcDetailGrain = 0.0;
     // Déplacée de plus que l'épaisseur d'un mur, l'ombre laisserait le soleil entrer dans les coins.
     vcRagged = 1.0 - step(0.5, vInteriorMode);
+    // Chaque maison a sa carrière (houseTints.ts) : l'écart au gris est creusé, pierre
+    // ocre, rosée ou froide, et l'écart de clarté d'une pierre à l'autre aussi.
+    float washLuma = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    vec3 washHue = diffuseColor.rgb / washLuma;
+    float washStone = vcRagged * smoothstep(0.3, 0.45, washLuma) * (1.0 - smoothstep(0.55, 0.8, washHue.r - washHue.b));
+    diffuseColor.rgb = mix(diffuseColor.rgb, washHue * washHue * sqrt(washHue) * washLuma * washLuma * 1.1, washStone);
     // Lavis transparents qui courent d'une pierre ou d'une tuile à l'autre : un
     // froid, un chaud, un léger voile. Atténués sur l'aménagement des pièces
     // et sur l'enduit des murs, où ils feraient des taches d'humidité.
