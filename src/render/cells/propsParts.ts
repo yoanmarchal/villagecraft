@@ -517,18 +517,21 @@ export function propsParts(
     place(x, z, well(settings), xform([0, 0, 0], [0, hash3(x, z, 5) < 0.5 ? 0 : Math.PI / 2, 0]));
   }
 
-  for (const k of yards) {
-    if (wells.has(k)) continue;
-    const [x, z] = k.split(',').map(Number);
-    if (hash3(x, z, 7) >= PROP_DENSITY) continue;
-    // Le puits garde ses abords dégagés.
-    let besideWell = false;
-    for (let dx = -1; dx <= 1; dx += 1)
-      for (let dz = -1; dz <= 1; dz += 1) besideWell ||= wells.has(key(x + dx, z + dz));
-    if (besideWell) continue;
+  // Le puits garde ses abords dégagés.
+  const free = [...yards]
+    .map((k) => k.split(',').map(Number))
+    .filter(([x, z]) => ![-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => wells.has(key(x + dx, z + dz)))));
+  // Dès qu'il reste deux cases de cour, le village a son potager et son linge, quel que soit le tirage.
+  free.sort((a, b) => hash3(a[0], a[1], 29) - hash3(b[0], b[1], 29));
+  const [plot, line] = free.length > 1 ? free : [];
+
+  for (const cell of free) {
+    const [x, z] = cell;
+    const chosen = cell === plot || cell === line;
+    if (!chosen && hash3(x, z, 7) >= PROP_DENSITY) continue;
 
     const seed = Math.floor(hash3(x, z, 11) * 1000);
-    const pick = hash3(x, z, 13);
+    const pick = cell === plot ? 0.8 : cell === line ? 0.95 : hash3(x, z, 13);
     const parts =
       pick < 0.15
         ? bushes(seed)

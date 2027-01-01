@@ -9,13 +9,13 @@ import type { RenderSettings } from '../renderSettings';
 
 type Tint = readonly [r: number, g: number, b: number];
 
-/** Pierre : claire, dorée, grise, ocre, patinée. */
+/** Pierre : claire, dorée, grise, rosée, patinée — écartées, pour se distinguer de loin en plein soleil. */
 const WALL_TINTS: readonly Tint[] = [
   [1, 1, 1],
-  [0.95, 0.9, 0.82],
-  [0.88, 0.9, 0.92],
-  [0.95, 0.88, 0.79],
-  [0.84, 0.82, 0.78],
+  [0.95, 0.89, 0.78],
+  [0.84, 0.88, 0.9],
+  [0.97, 0.85, 0.8],
+  [0.78, 0.79, 0.75],
 ];
 /** Tuile : du four, brune, délavée par le soleil, noircie. */
 const ROOF_TINTS: readonly Tint[] = [

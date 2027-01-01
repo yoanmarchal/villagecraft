@@ -232,9 +232,6 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - Essai sur un vrai téléphone en 20 × 20, puis choix du style par défaut.
 - Mêmes contrôles qu'à la première passe. Une étape n'est « faite » que si son critère est vérifié sur une capture placée à côté de celle de Shadeland, et les écarts sont dits dans le compte rendu.
 
-**Bilan.** Première image peinte : l'écart vient de l'occlusion ambiante (N8AO), qui varie de ±2/255 d'une image à l'autre et que le filtre pinceau amplifie ; invisible, laissé tel quel. Reste à faire : l'essai sur un vrai téléphone en 20 × 20 et le choix du style par défaut (le réaliste pour l'instant). À côté de la capture de Shadeland, il manque encore :
+**Bilan.** Première image peinte : l'écart vient de l'occlusion ambiante (N8AO), qui varie de ±2/255 d'une image à l'autre et que le filtre pinceau amplifie ; invisible, laissé tel quel. Reste à faire : l'essai sur un vrai téléphone en 20 × 20 et le choix du style par défaut (le réaliste pour l'instant).
 
-- des couleurs plus claires et plus saturées, surtout à l'ombre ;
-- des sapins moins sombres et de formes variées ;
-- des feuillages lointains faits de feuilles plutôt que de masses simples ;
-- un trait sans scintillement en mouvement.
+**Troisième passe.** Les quatre manques relevés à côté de Shadeland ont été traités : ombre plus claire qui garde son pigment, verts sombres relevés, teintes de pierre plus écartées d'une maison à l'autre ; pins à plateaux et sapins de la colonne au cône trapu ; arbres lointains faits de feuilles et de branches ; trait des feuillages effacé au loin (pixels qui clignotent pendant une orbite : 0,84 % → 0,30 %, contre 0,18 % sans encre). Un potager et du linge sont garantis dès que deux cases de cour sont libres. Essayé et rejeté : creuser davantage la teinte des pierres dans le shader, tout le village vire à l'orange.

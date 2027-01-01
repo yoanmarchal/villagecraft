@@ -29,6 +29,15 @@ describe('propsParts', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('donne toujours un potager et du linge, même à une petite cour', () => {
+    for (const size of [5, 6, 7, 8]) {
+      const grid = new VillageGrid(size, 10, size);
+      const props = propsParts(makeCellLookup(grid.getOccupiedCells()), { width: size, depth: size }, SETTINGS);
+      for (const color of ['#6b5440', '#a8997c'])
+        expect(props.some(({ parts }) => parts.some((p) => p.color === color))).toBe(true);
+    }
+  });
+
   it('laisse les rues et les cases bâties libres', () => {
     const grid = new VillageGrid(10, 10, 10);
     for (const [x, z] of [

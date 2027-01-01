@@ -11,7 +11,7 @@ import { part, xform, type Part } from '../parts';
 import type { HeightFn } from './drape';
 
 /** Part des passages étroits qui reçoivent une corde. */
-const LINE_DENSITY = 0.3;
+const LINE_DENSITY = 0.5;
 /** Plus large (cases), la corde traverserait une place. */
 const MAX_SPAN = 3;
 /** Hauteurs essayées, de la préférée à la moins bonne : en pente, les deux murs ne sont pas au même niveau. */
