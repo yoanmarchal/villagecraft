@@ -1082,6 +1082,128 @@ export function stoneBlockGeo(mask: number): THREE.BufferGeometry {
   );
 }
 
+/** Silhouettes de pavé par combinaison de bords (voir `cobbleGeo`). */
+export const COBBLE_SHAPES = 6;
+/** Coins abattus d'un pavé, en fraction de sa taille : du moins au plus. */
+const COBBLE_CORNER = [0.08, 0.24];
+/** Irrégularité de son contour, vers l'intérieur. */
+const COBBLE_WOBBLE = 0.04;
+/** Retrait du dessus, du pied au sommet du pavé. */
+const COBBLE_INSET = 0.07;
+
+/**
+ * Bloc unité d'un pavé (pavingParts.ts), dessus en z = +0,5 : huit côtés aux
+ * coins abattus et au contour inégal (`shape`, 0 à COBBLE_SHAPES − 1), un
+ * dessus en retrait, des normales qui tournent du bord vers le haut — un
+ * galet usé, en 16 sommets. Avec quatre coins vifs, une rue de petits pavés
+ * ressemblait à un clavier. `double` : pavé sur deux rangs, mêmes arrondis.
+ * Mêmes règles que `stoneBlockGeo` : `mask`, `rigidNormals` ; un côté hors
+ * masque est une coupe droite, raccordée au morceau voisin.
+ */
+export function cobbleGeo(mask: number, shape = 0, double = false): THREE.BufferGeometry {
+  return getGeo(`cobble|${mask}|${shape}|${double}`, () => {
+    const random = (k: number) => {
+      const v = Math.sin(shape * 127.1 + k * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const tall = double ? 0.5 : 1;
+    const outline: Array<[x: number, y: number, edgeX: boolean, edgeY: boolean]> = [];
+    const corners: Array<[-1 | 1, -1 | 1]> = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ];
+    corners.forEach(([sx, sy], k) => {
+      const edgeX = (mask & (sx < 0 ? STONE_EDGE.left : STONE_EDGE.right)) !== 0;
+      const edgeY = (mask & (sy < 0 ? STONE_EDGE.bottom : STONE_EDGE.top)) !== 0;
+      if (!edgeX || !edgeY) {
+        outline.push([sx * 0.5, sy * 0.5, edgeX, edgeY]);
+        return;
+      }
+      const cut = COBBLE_CORNER[0] + (COBBLE_CORNER[1] - COBBLE_CORNER[0]) * random(k);
+      const beside: (typeof outline)[number] = [
+        sx * (0.5 - COBBLE_WOBBLE * random(k + 4)),
+        sy * (0.5 - cut * tall),
+        true,
+        true,
+      ];
+      const across: (typeof outline)[number] = [
+        sx * (0.5 - cut),
+        sy * (0.5 - COBBLE_WOBBLE * tall * random(k + 8)),
+        true,
+        true,
+      ];
+      // Contour parcouru dans le sens direct, vu du dessus.
+      outline.push(...(sx === sy ? [beside, across] : [across, beside]));
+    });
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const normal = new THREE.Vector3();
+    for (const top of [false, true]) {
+      for (const [x, y, edgeX, edgeY] of outline) {
+        positions.push(
+          edgeX && top ? x - Math.sign(x) * COBBLE_INSET : x,
+          edgeY && top ? y - Math.sign(y) * COBBLE_INSET * tall : y,
+          top ? 0.5 : -0.5,
+        );
+        const lean = top ? 0.7 : 2;
+        normal.set(edgeX ? x * lean : 0, edgeY ? y * lean : 0, top ? 1 : 0.5).normalize();
+        normals.push(normal.x, normal.y, normal.z);
+      }
+    }
+    const n = outline.length;
+    const index: number[] = [];
+    for (let k = 1; k < n - 1; k += 1) index.push(n, n + k, n + k + 1);
+    for (let k = 0; k < n; k += 1) {
+      const next = (k + 1) % n;
+      // Ni flanc ni arrondi le long d'une coupe interne.
+      if (!outline[k][2] && !outline[next][2] && Math.sign(outline[k][0]) === Math.sign(outline[next][0])) continue;
+      if (!outline[k][3] && !outline[next][3] && Math.sign(outline[k][1]) === Math.sign(outline[next][1])) continue;
+      index.push(k, next, n + next, k, n + next, n + k);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setIndex(index);
+    return geo;
+  });
+}
+
+/** Contours d'ourlet de terre en cache (voir `earthHemGeo`). */
+export const EARTH_HEMS = 8;
+/** Avancée de l'ourlet : à ses bouts (communs à tous, ils se raccordent), et entre eux. */
+const HEM_END = 0.07;
+const HEM_REACH = [0.02, 0.17];
+const HEM_POINTS = 6;
+
+/**
+ * Ourlet du lit de pose des pavés (pavingParts.ts), long de 1 selon x : il
+ * descend du bord du lit (z = 0, y = 0) jusque sous le sol (y = −`drop`) en un
+ * contour déchiqueté. Sans lui, la terre s'arrêtait net, en marche droite.
+ */
+export function earthHemGeo(shape: number, drop: number): THREE.BufferGeometry {
+  return getGeo(`hem|${shape}|${r3(drop)}`, () => {
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const index: number[] = [];
+    for (let i = 0; i <= HEM_POINTS; i += 1) {
+      const v = Math.sin(shape * 91.7 + i * 47.3) * 43758.5453;
+      const inside = i > 0 && i < HEM_POINTS;
+      const reach = inside ? HEM_REACH[0] + (HEM_REACH[1] - HEM_REACH[0]) * (v - Math.floor(v)) : HEM_END;
+      const x = i / HEM_POINTS - 0.5;
+      positions.push(x, 0, 0, x, -drop, reach);
+      normals.push(0, 1, 0, 0, 1, 0);
+      if (i > 0) index.push(2 * i - 2, 2 * i - 1, 2 * i + 1, 2 * i - 2, 2 * i + 1, 2 * i);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setIndex(index);
+    return geo;
+  });
+}
+
 /** Anneau d'un bloc à bords (voir `blockWithEdges`) : cote, part du retrait, normale (vers le côté, vers l'avant). */
 interface BlockRing {
   z: number;

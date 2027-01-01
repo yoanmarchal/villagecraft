@@ -4,7 +4,7 @@
  * terrain. Le décor (propsParts.ts) se pose dessus, hors des rues. Calculé à
  * chaque reconstruction, comme le reste.
  *
- * Chaque pavé est un vrai bloc aux arêtes arrondies (`stoneBlockGeo`, 12
+ * Chaque pavé est un vrai bloc aux arêtes arrondies (`cobbleGeo`, 16
  * sommets), posé à plat, bien d'aplomb : rangs réguliers en travers de la
  * rue, pavés de longueurs variables, joints décalés d'un rang à l'autre,
  * hauteurs et teintes légèrement inégales. Comme pour les murs
@@ -19,25 +19,39 @@
 
 import * as THREE from 'three';
 import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
-import { boxGeo, STONE_EDGE, stoneBlockGeo } from '../geometryCache';
+import { CELL_METERS, meters } from '../../config/scale';
+import { boxGeo, COBBLE_SHAPES, cobbleGeo, EARTH_HEMS, earthHemGeo, STONE_EDGE } from '../geometryCache';
 import { mul, part, xform, type Part } from '../parts';
 import { drapeMatrix, type HeightFn } from './drape';
 import { sectorsAt, type RoundTown } from '../../town';
 
 /** Lit de terre et de sable, visible entre les pavés. */
-const BEDDING_COLOR = '#5f574c';
+const BEDDING_COLOR = '#857a6a';
 /** Pavage vu de loin, sans ses pavés (détail masqué) : leur teinte moyenne. */
 const FAR_PAVING_COLOR = '#9c958a';
 const BEDDING_H = 0.014;
 /** Teintes des pavés : grès gris, plus ou moins chaud, plus ou moins clair. */
 const COBBLE_TONES = ['#a39c90', '#958f86', '#aea597', '#8c877f', '#9f9585', '#b3ab9e', '#857f76'];
-/** Rangs par case, en travers (selon z) ; ils tombent juste sur les limites de case. */
-const ROWS = 7;
+/**
+ * Rangs par case, en travers (selon z), d'environ 33 cm ; ils tombent juste
+ * sur les limites de case. Nombre pair : les gros pavés couvrent deux rangs.
+ * À l'échelle d'une personne : à un demi-mètre, les pavés rapetissaient le promeneur.
+ */
+const ROWS = 2 * Math.round(CELL_METERS / 0.66);
+/** Écart d'un joint de rang à sa place, en fraction du rang. */
+const ROW_WOBBLE = 0.3;
+/** Largeur des pavés d'un rang : de la plus étroite à la plus large. */
+const WIDTH_MIN = meters(0.31);
+const WIDTH_MAX = meters(0.42);
 /** Joint entre deux pavés. */
-const JOINT = 0.014;
-/** Hauteur d'un pavé au-dessus du sol : chacun la sienne. */
-const HEIGHT_MIN = 0.03;
-const HEIGHT_MAX = 0.044;
+const JOINT = meters(0.012);
+/**
+ * Hauteur d'un pavé au-dessus du sol : chacun la sienne. Au plus près du lit
+ * de pose (des joints de 3 à 5 cm de creux, pas des tranchées) et du sol :
+ * le promeneur marche sur le terrain, un pavage épais lui monterait aux chevilles.
+ */
+const HEIGHT_MIN = BEDDING_H + meters(0.028);
+const HEIGHT_MAX = BEDDING_H + meters(0.048);
 /** Dessus du pavage (le plus haut des pavés) : le décor se pose à cette hauteur, jamais dedans. */
 export const PAVING_TOP = HEIGHT_MAX;
 /** Enfoncement dans le sol (évite un jour sous le pavé). */
@@ -45,10 +59,14 @@ const SUNK = 0.006;
 /** Largeur de la lisière, côté herbe, où le pavage se défait ; part des pavés qui y manquent. */
 const FRINGE = 0.17;
 const FRINGE_MISSING = 0.42;
-/** Retrait du lit de pose côté herbe : toute la lisière, pour que l'herbe (et non la terre) se voie là où un pavé manque. */
-const BEDDING_INSET = FRINGE;
+/** Retrait du lit de pose côté herbe : la lisière moins un demi-rang, son bord se cache sous les pavés. */
+const BEDDING_INSET = FRINGE - 0.5 / ROWS;
+/** Un pavé n'est jamais tout à fait d'équerre : pivot, d'un extrême à l'autre (rad). */
+const COBBLE_TURN = 0.08;
 /** En deçà, un bout de pavé (reste d'une coupe en limite de case) n'est pas posé. */
-const MIN_PIECE = 0.03;
+const MIN_PIECE = meters(0.06);
+/** Profondeur où finit, sous le sol, l'ourlet de terre du lit de pose. */
+const HEM_SUNK = 0.008;
 /**
  * Terrain en pente : le lit de pose est découpé en dalles (par côté de case),
  * chacune couchée sur la pente — une seule dalle plane décollerait du sol
@@ -65,14 +83,17 @@ function hash3(a: number, b: number, c: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Largeur moyenne des pavés du rang `row`. */
+const cobbleWidth = (row: number) => WIDTH_MIN + (WIDTH_MAX - WIDTH_MIN) * hash3(row, 1, 5);
+
 /** Abscisse (repère grille) du joint n° c du rang `row` : module et décalage propres à chaque rang. */
 function cobbleHead(c: number, row: number): number {
-  const width = 0.13 + 0.05 * hash3(row, 1, 5);
+  const width = cobbleWidth(row);
   return (c + hash3(row, 2, 5) + (hash3(c, row, 7) - 0.5) * 0.4) * width;
 }
 
 function columnAt(u: number, row: number): number {
-  const width = 0.13 + 0.05 * hash3(row, 1, 5);
+  const width = cobbleWidth(row);
   let c = Math.floor(u / width - hash3(row, 2, 5));
   while (cobbleHead(c, row) > u) c -= 1;
   while (cobbleHead(c + 1, row) <= u) c += 1;
@@ -81,10 +102,9 @@ function columnAt(u: number, row: number): number {
 
 /**
  * Gros pavé, sur deux rangs : un sur cinq environ, dans un rang sur deux
- * (rangs 0, 2, 4 de la case — jamais le dernier, il déborderait sur la case
- * suivante). Le rang d'après s'interrompt à son endroit : sans eux, les
- * joints des rangs traçaient de longues lignes droites d'un bout à l'autre
- * de la rue.
+ * (les rangs pairs de la case, sauf les deux derniers). Le rang d'après
+ * s'interrompt à son endroit : sans eux, les joints des rangs traçaient de
+ * longues lignes droites d'un bout à l'autre de la rue.
  */
 const isBig = (column: number, row: number, r: number) => r % 2 === 0 && r < ROWS - 2 && hash3(column, row, 19) < 0.2;
 
@@ -217,9 +237,35 @@ export function pavingParts(
       }
     }
 
+    // Ourlet de terre côté herbe : le lit de pose se perd dans le sol.
+    const hem = (side: number, turn: number, from: number, to: number, at: number, alongX: boolean) => {
+      const step = (to - from) / BEDDING_PATCHES;
+      for (let i = 0; i < BEDDING_PATCHES; i += 1) {
+        const along = from + (i + 0.5) * step;
+        const [px, pz] = alongX ? [along, at] : [at, along];
+        const shape = Math.floor(hash3(x * 4 + side, z * BEDDING_PATCHES + i, 31) * EARTH_HEMS);
+        const geo = earthHemGeo(shape, BEDDING_H + HEM_SUNK);
+        const piece = part(
+          geo,
+          BEDDING_COLOR,
+          { roughness: 1 },
+          xform([px, BEDDING_H, pz], [0, turn, 0], [step, 1, 1]),
+        );
+        if (heightAt) piece.matrix.premultiply(drapeMatrix(heightAt, px, pz));
+        parts.push({ ...piece, lod: 'detail' });
+      }
+    };
+    if (grass.front) hem(0, 0, x0, x1, z1, true);
+    if (grass.back) hem(1, Math.PI, x0, x1, z0, true);
+    if (grass.right) hem(2, Math.PI / 2, z0, z1, x1, false);
+    if (grass.left) hem(3, -Math.PI / 2, z0, z1, x0, false);
+
+    // Rangs inégaux ; ceux du bord tombent sur la limite de case, quelle que soit la voisine.
+    const rowEdge = (r: number) =>
+      -0.5 + (r + (r > 0 && r < ROWS ? (hash3(z * ROWS + r, 3, 5) - 0.5) * ROW_WOBBLE : 0)) / ROWS;
     for (let r = 0; r < ROWS; r += 1) {
       const row = z * ROWS + r;
-      const rowZ0 = -0.5 + r / ROWS;
+      const rowZ0 = rowEdge(r);
       const last = columnAt(x + 1 - 1e-6, row);
 
       // Gros pavés du rang précédent : ils occupent déjà leur place dans celui-ci.
@@ -235,7 +281,7 @@ export function pavingParts(
 
       for (let column = columnAt(x, row); column <= last; column += 1) {
         const big = isBig(column, row, r);
-        const rowZ1 = -0.5 + (r + (big ? 2 : 1)) / ROWS;
+        const rowZ1 = rowEdge(r + (big ? 2 : 1));
         // Pavé entier (repère de la case), puis rogné aux limites de la case
         // et aux gros pavés du rang précédent.
         const full0 = cobbleHead(column, row) - x - 0.5;
@@ -248,12 +294,13 @@ export function pavingParts(
           if (b0 - from >= to - b1) to = b0;
           else from = b1;
         }
-        const cut0 = from < -0.5;
-        const cut1 = to > 0.5;
+        // Un reste trop mince chez la voisine n'y est pas posé : le pavé s'arrête ici, arrondi.
+        const split0 = -0.5 - from - JOINT / 2 >= MIN_PIECE;
+        const split1 = to - 0.5 - JOINT / 2 >= MIN_PIECE;
         // Une coupe n'est interne (ni joint ni arrondi) que si la rue continue de l'autre côté.
         // (Couture d'une ville ronde : l'appareil n'y boucle pas, elle fait un joint.)
-        const joined0 = cut0 && pavedAt(x, z, -1) && !(town && x === 0);
-        const joined1 = cut1 && pavedAt(x, z, 1) && !(town && x === sectorsAt(z) - 1);
+        const joined0 = split0 && pavedAt(x, z, -1) && !(town && x === 0);
+        const joined1 = split1 && pavedAt(x, z, 1) && !(town && x === sectorsAt(z) - 1);
         const px0 = Math.max(from, -0.5) + (joined0 ? 0 : JOINT / 2);
         const px1 = Math.min(to, 0.5) - (joined1 ? 0 : JOINT / 2);
         if (px1 - px0 < MIN_PIECE) continue;
@@ -273,15 +320,18 @@ export function pavingParts(
         // Bloc à plat : son « haut » (y local) regarde vers −z, son « bas » vers +z.
         const mask =
           (joined0 ? 0 : STONE_EDGE.left) | (joined1 ? 0 : STONE_EDGE.right) | STONE_EDGE.top | STONE_EDGE.bottom;
+        const shape = Math.floor(hash3(column, row, 23) * COBBLE_SHAPES);
+        // De guingois, sauf coupé : ses deux moitiés doivent se raccorder.
+        const turn = joined0 || joined1 ? 0 : (hash3(column, row, 29) - 0.5) * COBBLE_TURN;
         const matrix = mul(
-          xform([(px0 + px1) / 2, (height - SUNK) / 2, centreZ]),
+          xform([(px0 + px1) / 2, (height - SUNK) / 2, centreZ], [0, turn, 0]),
           FLAT,
           xform([0, 0, 0], [0, 0, 0], [px1 - px0, rowZ1 - rowZ0 - JOINT, height + SUNK]),
         );
         // Couché sur la pente, autour du centre du pavé ENTIER : ses deux
         // moitiés (une par case) reçoivent exactement la même pose.
         if (heightAt) matrix.premultiply(drapeMatrix(heightAt, centreX, centreZ));
-        parts.push({ ...part(stoneBlockGeo(mask), tone, mat, matrix), rigidNormals: true, lod: 'detail' });
+        parts.push({ ...part(cobbleGeo(mask, shape, big), tone, mat, matrix), rigidNormals: true, lod: 'detail' });
       }
     }
 

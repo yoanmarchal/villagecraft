@@ -12,13 +12,15 @@ async function at(cellMeters: number) {
       meters: (length: number) => length / cellMeters,
     };
   });
-  const [geometry, stairs, walk, doors] = await Promise.all([
+  const [geometry, stairs, walk, doors, paving, cells] = await Promise.all([
     import('../render/geometryCache'),
     import('../render/cells/stairPlan'),
     import('../walk/walkConfig'),
     import('../render/cells/doors'),
+    import('../render/cells/pavingParts'),
+    import('../utils/cellUtils'),
   ]);
-  return { geometry, stairs, walk, doors, toMeters: (units: number) => units * cellMeters };
+  return { geometry, stairs, walk, doors, paving, cells, toMeters: (units: number) => units * cellMeters };
 }
 
 afterEach(() => {
@@ -56,6 +58,30 @@ describe('village scale', () => {
       // Le passage laissé en haut de l'escalier laisse passer les épaules.
       expect(stairs.ARRIVAL_PASSAGE).toBeGreaterThan(2 * walk.WALKER_RADIUS);
       expect(toMeters(doors.DOOR_FRAME_W - door.w)).toBeLessThan(0.4);
+    });
+  }
+
+  for (const cellMeters of [2.8, 3.36, 4]) {
+    it(`paves the streets with foot-sized cobbles with ${cellMeters} m cells`, async () => {
+      const { geometry, paving, cells, toMeters } = await at(cellMeters);
+      const shapes = new Set(
+        Array.from({ length: 16 * geometry.COBBLE_SHAPES * 2 }, (_, i) =>
+          geometry.cobbleGeo(i % 16, Math.floor(i / 16) % geometry.COBBLE_SHAPES, i >= 16 * geometry.COBBLE_SHAPES),
+        ),
+      );
+      const cobbles = paving
+        .pavingParts(cells.makeCellLookup([]), { width: 4, depth: 4 })
+        .flatMap(({ parts }) => parts.filter(({ geo }) => shapes.has(geo)));
+      const median = (sizes: number[]) => toMeters(sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)]);
+      const columns = cobbles.map(({ matrix: { elements: e } }) => [
+        Math.hypot(e[0], e[1], e[2]),
+        Math.hypot(e[4], e[5], e[6]),
+      ]);
+      for (const side of [0, 1]) {
+        const size = median(columns.map((column) => column[side]));
+        expect(size).toBeGreaterThan(0.2);
+        expect(size).toBeLessThan(0.4);
+      }
     });
   }
 
