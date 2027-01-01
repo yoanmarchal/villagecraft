@@ -2,7 +2,7 @@
  * Décor du village : de quoi meubler les cases pavées laissées libres entre
  * et autour des bâtiments — un puits en pierre dans chaque cour fermée, et
  * alentour charrettes, meules de foin, tas de bûches, tonneaux et caisses,
- * buissons et petits arbres. Partout dans la grille, même sans bâtiment.
+ * potagers clos, linge qui sèche, buissons et petits arbres. Partout dans la grille, même sans bâtiment.
  *
  * Purement décoratif et entièrement dérivé de la grille (hash des
  * coordonnées, jamais Math.random) : bâtir sur une case fait disparaître
@@ -22,6 +22,7 @@ import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
 import { isYardCell, PAVING_TOP, streetCells } from './pavingParts';
 import { slopeAt, type HeightFn } from './drape';
+import { clothesLine } from './laundryParts';
 import { HUMAN_SCALE } from '../../config/scale';
 
 /** Part des cases de cour qui reçoivent un objet. */
@@ -272,13 +273,23 @@ function bushes(seed: number): Part[] {
 /** Petit arbre fruitier : tronc et houppier en trois masses. */
 function tree(seed: number): Part[] {
   const blob = sphereGeo(0.16, 8, 6);
-  const parts: Part[] = [part(cylinderGeo(0.028, 0.045, 0.42, 7), WOOD_DARK, WOOD_MAT, xform([0, 0.21, 0]))];
+  const parts: Part[] = [part(cylinderGeo(0.028, 0.045, 0.34, 7), WOOD_DARK, WOOD_MAT, xform([0, 0.17, 0]))];
   for (const [i, [x, y, z, scale]] of [
-    [0, 0.56, 0, 1.15],
-    [0.12, 0.47, 0.05, 0.8],
-    [-0.1, 0.5, -0.07, 0.85],
+    [0.01, 0.68, 0.01, 0.72],
+    [0.17, 0.52, 0.06, 0.66],
+    [-0.15, 0.55, -0.08, 0.72],
+    [0, 0.47, 0.17, 0.56],
+    [0.04, 0.5, -0.18, 0.58],
   ].entries()) {
+    // Une branche par masse, depuis la fourche du tronc.
+    const reach = Math.hypot(x, y - 0.32, z);
     parts.push(
+      part(
+        boxGeo(0.02, 0.18, 0.02),
+        WOOD_DARK,
+        WOOD_MAT,
+        xform([x / 2, (y + 0.32) / 2, z / 2], [Math.asin(z / reach), 0, -Math.asin(x / reach)]),
+      ),
       part(
         blob,
         LEAVES[(seed + i) % LEAVES.length],
@@ -300,6 +311,95 @@ function trough(settings: RenderSettings): Part[] {
     // Poteau d'attache et son anneau.
     part(boxGeo(0.03, 0.26, 0.03), WOOD_DARK, WOOD_MAT, xform([0.25, 0.13, 0])),
     part(torusArcGeo(0.022, 0.005, 5, 10, Math.PI * 2), IRON, IRON_MAT, xform([0.25, 0.2, 0.02])),
+  ];
+}
+
+/** Potager : carré de terre bêchée en sillons, choux et rames de haricots, clos d'une barrière ouverte d'un côté. */
+function garden(seed: number): Part[] {
+  const [halfX, halfZ] = [0.47, 0.4];
+  const soil = '#6b5440';
+  const parts: Part[] = [part(boxGeo(0.84, 0.07, 0.7), soil, { roughness: 1 }, xform([0, 0.035, 0]))];
+  const rows = [-0.24, -0.08, 0.08, 0.24];
+  rows.forEach((z, row) => {
+    parts.push(
+      part(
+        roundedBoxGeo(0.78, 0.05, 0.1, 0.02, 1),
+        varyColorBrightness(soil, 0.08),
+        { roughness: 1 },
+        xform([0, 0.07, z]),
+      ),
+    );
+    if ((row + seed) % 4 === 0) {
+      // Rames : deux perches croisées et leur feuillage.
+      for (let i = 0; i < 4; i += 1) {
+        const x = -0.28 + i * 0.187;
+        parts.push(
+          part(boxGeo(0.01, 0.34, 0.01), WOOD_LIGHT, WOOD_MAT, xform([x, 0.22, z], [0.16, 0, 0])),
+          part(
+            sphereGeo(0.1, 8, 6),
+            LEAVES[(seed + i) % LEAVES.length],
+            LEAF_MAT,
+            xform([x, 0.15, z - 0.01], [0, i, 0], [0.5, 0.62, 0.44]),
+          ),
+          part(
+            sphereGeo(0.1, 8, 6),
+            LEAVES[(seed + i + 1) % LEAVES.length],
+            LEAF_MAT,
+            xform([x + 0.01, 0.25, z + 0.012], [0, i, 0.3], [0.34, 0.6, 0.3]),
+          ),
+        );
+      }
+      return;
+    }
+    for (let i = 0; i < 5; i += 1) {
+      if (hash3(seed, row, i) < 0.15) continue; // déjà récolté
+      const size = 0.34 + 0.16 * hash3(seed, row, i + 9);
+      parts.push(
+        part(
+          sphereGeo(0.1, 8, 6),
+          LEAVES[(row + seed) % LEAVES.length],
+          LEAF_MAT,
+          xform([-0.31 + i * 0.155, 0.1, z], [0, 0, 0], [size, size * 0.75, size]),
+        ),
+      );
+    }
+  });
+  // Barrière : piquets un peu de guingois et deux lisses ; l'entrée prend la moitié d'un long côté.
+  const post = (x: number, z: number) =>
+    part(
+      boxGeo(0.026, 0.25, 0.026),
+      WOOD_DARK,
+      WOOD_MAT,
+      xform(
+        [x, 0.125, z],
+        [(hash3(seed, Math.round(x * 50), 81) - 0.5) * 0.14, 0, (hash3(seed, Math.round(z * 50), 82) - 0.5) * 0.14],
+      ),
+    );
+  for (const x of [-halfX, 0, halfX]) for (const z of [-halfZ, halfZ]) parts.push(post(x, z));
+  for (const x of [-halfX, halfX]) parts.push(post(x, 0));
+  for (const y of [0.1, 0.19]) {
+    const rail = (length: number, x: number, z: number, turn: number) =>
+      part(boxGeo(length, 0.022, 0.012), WOOD, WOOD_MAT, xform([x, y, z], [0, turn, 0]));
+    parts.push(
+      rail(halfX * 2 + 0.05, 0, -halfZ, 0),
+      rail(halfX + 0.03, -halfX / 2, halfZ, 0),
+      rail(halfZ * 2 + 0.05, -halfX, 0, Math.PI / 2),
+      rail(halfZ * 2 + 0.05, halfX, 0, Math.PI / 2),
+    );
+  }
+  return parts;
+}
+
+/** Linge qui sèche dans une cour : deux poteaux, une corde, et la corbeille au pied. */
+function washing(seed: number): Part[] {
+  const posts = [-0.38, 0.38].flatMap((x) => [
+    part(boxGeo(0.03, 0.66, 0.03), WOOD_DARK, WOOD_MAT, xform([x, 0.33, 0])),
+    part(boxGeo(0.02, 0.02, 0.12), WOOD_DARK, WOOD_MAT, xform([x, 0.63, 0])),
+  ]);
+  return [
+    ...posts,
+    ...clothesLine(0.76, 0.63, seed),
+    part(cylinderGeo(0.07, 0.055, 0.07, 10), WOOD_LIGHT, WOOD_MAT, xform([0.14, 0.035, 0.16])),
   ];
 }
 
@@ -430,19 +530,28 @@ export function propsParts(
     const seed = Math.floor(hash3(x, z, 11) * 1000);
     const pick = hash3(x, z, 13);
     const parts =
-      pick < 0.24
+      pick < 0.15
         ? bushes(seed)
-        : pick < 0.4
+        : pick < 0.27
           ? tree(seed)
-          : pick < 0.54
+          : pick < 0.37
             ? hay()
-            : pick < 0.68
+            : pick < 0.48
               ? logs()
-              : pick < 0.82
+              : pick < 0.59
                 ? barrels(seed)
-                : pick < 0.92
+                : pick < 0.67
                   ? cart(seed)
-                  : trough(settings);
+                  : pick < 0.72
+                    ? trough(settings)
+                    : pick < 0.88
+                      ? garden(seed)
+                      : washing(seed);
+    // Un potager emplit sa case : d'équerre, l'entrée d'un côté ou de l'autre.
+    if (pick >= 0.72 && pick < 0.88) {
+      place(x, z, parts, xform([0, 0, 0], [0, (seed % 4) * (Math.PI / 2), 0]));
+      continue;
+    }
     // Légèrement décalé et tourné : jamais au cordeau, mais toujours dans sa case.
     place(
       x,

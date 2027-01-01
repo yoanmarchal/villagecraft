@@ -224,6 +224,8 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - **Fichiers** : `propsParts.ts`, `cellColliders.ts`.
 - **Validé si** : le clic en 20 × 20 ne dépasse pas +5 %.
 
+**Fait**, dans les deux styles : potagers clos d'une barrière et linge sur poteaux dans les cours (`propsParts.ts`), linge tendu entre deux façades au-dessus des rues étroites ([laundryParts.ts](../src/render/cells/laundryParts.ts)), petits arbres de cour redessinés ; les bûches existaient. Clic en 20 × 20 : 123 ms contre 126 avant (bruit). Images par seconde en peint : inchangées en 20 × 20, −8 % en 12 × 12, à la limite du bruit. Limites : rien hors de la grille, et un village aux cours rares a peu de potagers.
+
 ### F. Contrôles finaux
 
 - Écart entre la première image peinte et les suivantes (0,2 % des pixels) : trouver la cause.

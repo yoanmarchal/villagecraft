@@ -48,6 +48,7 @@ import { wallWindowCellParts } from './cells/wallWindowCellParts';
 import { roofCellParts } from './cells/roofCellParts';
 import { archCellParts } from './cells/archCellParts';
 import { pavingParts } from './cells/pavingParts';
+import { laundryParts } from './cells/laundryParts';
 import { propsParts } from './cells/propsParts';
 import { FLUE_OFFSET, planFireplaces } from './cells/furnitureParts';
 import { planDoors } from './cells/openings';
@@ -617,8 +618,11 @@ function collectVillageParts(
       collected.push(...placed);
     }
     if (cache) cache.paving = freshPaving;
-    // Décor posé sur les pavés, hors des rues (puits, charrettes, foin…).
-    for (const { x, z, parts } of propsParts(lookup, ground, settings, groundOf)) {
+    // Décor posé sur les pavés, hors des rues (puits, charrettes, foin…), et linge au-dessus des rues.
+    for (const { x, z, parts } of [
+      ...propsParts(lookup, ground, settings, groundOf),
+      ...laundryParts(lookup, ground, groundOf, terrain ? (x, z) => terrain.baseAt(x, z) : undefined),
+    ]) {
       const [wx, , wz] = toWorldPosition(x, 0, z);
       translation.makeTranslation(wx, 0, wz);
       addParts(collected, parts, x, z, new THREE.Vector3(wx, 0, wz), 0, 0, undefined, explore ? colliders : undefined);
