@@ -20,7 +20,8 @@
 import * as THREE from 'three';
 import { hasOccupiedCell, type CellLookup } from '../../utils/cellUtils';
 import { CELL_METERS, meters } from '../../config/scale';
-import { boxGeo, COBBLE_SHAPES, cobbleGeo, EARTH_HEMS, earthHemGeo, STONE_EDGE } from '../geometryCache';
+import { boxGeo } from '../geometry/primitives';
+import { COBBLE_SHAPES, cobbleGeo, EARTH_HEMS, earthHemGeo, STONE_EDGE } from '../geometry/stones';
 import { mul, part, xform, type Part } from '../parts';
 import { drapeMatrix, type HeightFn } from './drape';
 import { sectorsAt, type RoundTown } from '../../town';

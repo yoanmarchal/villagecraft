@@ -9,7 +9,7 @@ import type { CellContext } from '../render/cells/context';
 import { L_LAYOUT, L_STAIR, lStairPoint, STAIR_FLOOR_Y, STAIR_INNER } from '../render/cells/stairPlan';
 import { WALKER_RADIUS } from './walkConfig';
 import { DOOR_OPEN_ANGLE, doorPose } from '../render/cells/doors';
-import { WALL_T } from '../render/geometryCache';
+import { WALL_T } from '../render/geometry/shells';
 import * as THREE from 'three';
 import { createWalker, stepWalker, type WalkerState } from './walker';
 import { createBoxWorld, type Vec3, type WalkWorld } from './walkWorld';

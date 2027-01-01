@@ -20,17 +20,10 @@ import {
 import type { GridCell } from '../../types';
 import { mixColors, shades, varyColorBrightness } from '../../colorPalettes';
 import * as THREE from 'three';
-import {
-  boxGeo,
-  cylinderGeo,
-  gableGeo,
-  shapedBoxGeo,
-  sphereGeo,
-  spireBandGeo,
-  STONE_EDGE,
-  stoneBlockGeo,
-  towerSoffitGeo,
-} from '../geometryCache';
+import { boxGeo, cylinderGeo, sphereGeo } from '../geometry/primitives';
+import { shapedBoxGeo } from '../geometry/prisms';
+import { gableGeo, spireBandGeo, towerSoffitGeo } from '../geometry/roofs';
+import { STONE_EDGE, stoneBlockGeo } from '../geometry/stones';
 import { mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
 import type { CellContext } from './context';

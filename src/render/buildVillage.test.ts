@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { VillageGrid } from '../villageGrid';
 import { buildVillage, VillageChunkCache } from './buildVillage';
 import { CHUNK_SIZE } from './placeParts';
-import { FLOOR_T, WALL_T } from './geometryCache';
+import { FLOOR_T, WALL_T } from './geometry/shells';
 import { ROOF_DROP_HEIGHT } from './growMaterial';
 import { houseSettings } from './cells/houseTints';
 import { INTERIOR_LAMP_Y } from './cells/interiorParts';

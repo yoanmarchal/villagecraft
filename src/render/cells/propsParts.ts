@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { varyColorBrightness } from '../../colorPalettes';
 import type { CellLookup } from '../../utils/cellUtils';
-import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometryCache';
+import { boxGeo, cylinderGeo, roundedBoxGeo, sphereGeo, torusArcGeo } from '../geometry/primitives';
 import { asObstacle, mul, part, xform, type Part } from '../parts';
 import type { RenderSettings } from '../renderSettings';
 import { isYardCell, PAVING_TOP, streetCells, townColumns, type PavedExtent } from './pavingParts';

@@ -25,7 +25,8 @@ import type { GridCell } from '../../types';
 import type { CellFace, CellLookup, CornerRadii } from '../../utils/cellUtils';
 import { getCell, getFaceCorners } from '../../utils/cellUtils';
 import { BlockType } from '../../types';
-import { ashlarStoneGeo, roundedBoxGeo, STONE_EDGE, STONE_JOINT } from '../geometryCache';
+import { roundedBoxGeo } from '../geometry/primitives';
+import { ashlarStoneGeo, STONE_EDGE, STONE_JOINT } from '../geometry/stones';
 import { asDetail, mul, type Part, part, xform } from '../parts';
 import { hash3 } from '../../utils/noise';
 

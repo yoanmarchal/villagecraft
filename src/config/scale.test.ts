@@ -12,15 +12,16 @@ async function at(cellMeters: number) {
       meters: (length: number) => length / cellMeters,
     };
   });
-  const [geometry, stairs, walk, doors, paving, cells] = await Promise.all([
-    import('../render/geometryCache'),
+  const [shells, stones, stairs, walk, doors, paving, cells] = await Promise.all([
+    import('../render/geometry/shells'),
+    import('../render/geometry/stones'),
     import('../render/cells/stairPlan'),
     import('../walk/walkConfig'),
     import('../render/cells/doors'),
     import('../render/cells/pavingParts'),
     import('../utils/cellUtils'),
   ]);
-  return { geometry, stairs, walk, doors, paving, cells, toMeters: (units: number) => units * cellMeters };
+  return { shells, stones, stairs, walk, doors, paving, cells, toMeters: (units: number) => units * cellMeters };
 }
 
 afterEach(() => {
@@ -31,13 +32,13 @@ afterEach(() => {
 describe('village scale', () => {
   for (const cellMeters of [2.8, 3.36, 4]) {
     it(`keeps people-sized things people-sized with ${cellMeters} m cells`, async () => {
-      const { geometry, stairs, walk, doors, toMeters } = await at(cellMeters);
-      const door = geometry.OPENING_SIZES.door;
+      const { shells, stairs, walk, doors, toMeters } = await at(cellMeters);
+      const door = shells.OPENING_SIZES.door;
       expect(toMeters(door.h)).toBeCloseTo(1.99, 6);
       expect(toMeters(door.w)).toBeCloseTo(1.12, 6);
       // Le pied de la porte reste au ras du plancher, son linteau sous le plafond.
       expect(door.y - door.h / 2).toBeCloseTo(-0.45, 9);
-      expect(door.y + door.h / 2).toBeLessThan(0.5 - geometry.FLOOR_T);
+      expect(door.y + door.h / 2).toBeLessThan(0.5 - shells.FLOOR_T);
       expect(toMeters(walk.WALKER_HEIGHT)).toBeCloseTo(1.75, 6);
       expect(walk.WALKER_HEIGHT).toBeLessThan(door.h);
       expect(toMeters(stairs.RAIL_H)).toBeCloseTo(0.84, 6);
@@ -63,10 +64,10 @@ describe('village scale', () => {
 
   for (const cellMeters of [2.8, 3.36, 4]) {
     it(`paves the streets with foot-sized cobbles with ${cellMeters} m cells`, async () => {
-      const { geometry, paving, cells, toMeters } = await at(cellMeters);
+      const { stones, paving, cells, toMeters } = await at(cellMeters);
       const shapes = new Set(
-        Array.from({ length: 16 * geometry.COBBLE_SHAPES * 2 }, (_, i) =>
-          geometry.cobbleGeo(i % 16, Math.floor(i / 16) % geometry.COBBLE_SHAPES, i >= 16 * geometry.COBBLE_SHAPES),
+        Array.from({ length: 16 * stones.COBBLE_SHAPES * 2 }, (_, i) =>
+          stones.cobbleGeo(i % 16, Math.floor(i / 16) % stones.COBBLE_SHAPES, i >= 16 * stones.COBBLE_SHAPES),
         ),
       );
       const cobbles = paving

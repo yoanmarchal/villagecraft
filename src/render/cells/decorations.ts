@@ -3,7 +3,7 @@
 import type { CellFace } from '../../utils/cellUtils';
 import { CELL_CORNERS, hasOccupiedCell } from '../../utils/cellUtils';
 import { varyColorBrightness } from '../../colorPalettes';
-import { roundedBoxGeo } from '../geometryCache';
+import { roundedBoxGeo } from '../geometry/primitives';
 import { part, xform, type Part } from '../parts';
 import type { CellContext } from './context';
 import { courseBed, MASONRY_COURSES, type MasonryHole } from './masonryParts';

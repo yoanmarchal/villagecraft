@@ -38,14 +38,11 @@ import {
   boxGeo,
   contactShadowGeo,
   cylinderGeo,
-  FLOOR_T,
-  OPENING_SIZES,
   torusArcGeo,
-  WALL_T,
   type BoxSpec,
   type FloorRect,
-  type OpeningSpec,
-} from '../geometryCache';
+} from '../geometry/primitives';
+import { FLOOR_T, OPENING_SIZES, WALL_T, type OpeningSpec } from '../geometry/shells';
 import { asDetail, asObstacle, mul, part, xform, type Part } from '../parts';
 import type { GridCell } from '../../types';
 import type { RoomLamp } from '../../utils/roomLamps';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OPENING_SIZES } from '../render/geometryCache';
+import { OPENING_SIZES } from '../render/geometry/shells';
 import { EYE_HEIGHT, STEP_HEIGHT, WALK_SPEED, WALKER_HEIGHT, WALKER_RADIUS } from './walkConfig';
 import {
   createWalker,

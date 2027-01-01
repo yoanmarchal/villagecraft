@@ -6,7 +6,7 @@
 
 import { getCell, isHollowType, type CellLookup } from '../../utils/cellUtils';
 import { meters } from '../../config/scale';
-import { boxGeo, clothGeo } from '../geometryCache';
+import { boxGeo, clothGeo } from '../geometry/primitives';
 import { part, xform, type Part } from '../parts';
 import type { HeightFn } from './drape';
 import { townColumns, type PavedExtent } from './pavingParts';
