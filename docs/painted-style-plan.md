@@ -216,6 +216,8 @@ Points de la première passe sautés ou réduits, repris ici : palette de lavis 
 - **Fichiers** : `Ink.tsx`, puis `buildVillage.ts` et `growMaterial.ts` si le numéro est retenu.
 - **Validé si** : le trait se lit à 1280 × 720 sans zoomer et ne scintille pas en orbite.
 
+**Fait** : les contours tiennent jusqu'à 45 cases puis s'effacent vers 120, et la largeur de la plume varie le long du trait (`nib`), sans échantillon de plus, donc aussi sur téléphone. Images par seconde : dans le bruit. Les feuillages ne reçoivent que leur silhouette. Sans objet : la limite entre deux maisons (deux maisons qui se touchent forment un seul bâtiment). Critère tenu à moitié : sur une orbite très lente, les pixels qui clignotent passent de 0,60 % à 0,84 % (0,44 % sans encre du tout) ; un anticrénelage temporel serait le seul vrai remède.
+
 ### E. Détails de vie
 
 - Linge tendu entre deux façades, potagers, barrières, bûches ; immobiles, déterministes, dans les deux styles.

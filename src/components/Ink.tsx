@@ -35,10 +35,17 @@ const FRAGMENT_SHADER = `
   }
 
   void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-    vec2 stepX = vec2(texelSize.x * uInkWidth, 0.0);
-    vec2 stepY = vec2(0.0, texelSize.y * uInkWidth);
     float here = max(inkNear(uv), 1e-4);
     float distanceHere = 1.0 / here;
+    // Pression : irrégulière, accrochée au monde — à l'écran, elle glisserait quand la caméra tourne.
+    vec3 viewPosition = vec3((uv * 2.0 - 1.0) * uInkFrustum, -1.0) * distanceHere;
+    vec3 world = (uInkWorld * vec4(viewPosition, 1.0)).xyz;
+    // Au loin, des appuis plus longs : à pas constant, le trait serait haché.
+    float hand = textureLod(uDabs, (world.xz + world.y * vec2(0.73, 0.41)) * 0.14, 2.0).r;
+    // La plume s'écrase : le trait gonfle et s'affine, sans échantillon de plus.
+    float nib = uInkWidth * mix(0.75, 2.1, smoothstep(0.3, 0.7, hand));
+    vec2 stepX = vec2(texelSize.x * nib, 0.0);
+    vec2 stepY = vec2(0.0, texelSize.y * nib);
     float left = inkNear(uv - stepX);
     float right = inkNear(uv + stepX);
     float down = inkNear(uv - stepY);
@@ -48,22 +55,19 @@ const FRAGMENT_SHADER = `
 
     float id = inputColor.a;
     float leafy = step(0.25, id) * step(id, 0.35);
-    float outline = smoothstep(mix(0.006, 0.05, leafy), mix(0.02, 0.12, leafy), bend);
+    // Un feuillage ne reçoit que sa silhouette : cerner chaque masse scintille quand la caméra tourne.
+    float outline = smoothstep(mix(0.006, 0.11, leafy), mix(0.02, 0.32, leafy), bend);
     float crease = max(
       max(inkFace(id, texture2D(inputBuffer, uv - stepX).a), inkFace(id, texture2D(inputBuffer, uv + stepX).a)),
       max(inkFace(id, texture2D(inputBuffer, uv - stepY).a), inkFace(id, texture2D(inputBuffer, uv + stepY).a))
     ) * step(id, 0.93);
 
-    // Pression : irrégulière, accrochée au monde — à l'écran, elle glisserait quand la caméra tourne.
-    vec3 viewPosition = vec3((uv * 2.0 - 1.0) * uInkFrustum, -1.0) * distanceHere;
-    vec3 world = (uInkWorld * vec4(viewPosition, 1.0)).xyz;
-    float hand = textureLod(uDabs, (world.xz + world.y * vec2(0.73, 0.41)) * 0.21, 1.0).r;
     float light = dot(inputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-    float press = mix(0.55, 1.15, hand) * mix(1.1, 0.6, smoothstep(0.1, 0.6, light));
+    float press = mix(0.7, 1.2, hand) * mix(1.1, 0.8, smoothstep(0.1, 0.6, light));
     // Les arêtes s'effacent avant les silhouettes, tout s'efface dans l'air du lointain.
     float ink = max(
-      outline * (1.0 - smoothstep(22.0, 75.0, distanceHere)) * mix(1.0, 0.6, leafy),
-      crease * 0.75 * (1.0 - smoothstep(6.0, 17.0, distanceHere))
+      outline * (1.0 - smoothstep(45.0, 120.0, distanceHere)) * mix(1.0, 0.7, leafy),
+      crease * 0.75 * (1.0 - smoothstep(7.0, 20.0, distanceHere))
     );
     ink = clamp(ink * press, 0.0, 1.0) * 0.8 * step(1.0 / uInkPlanes.y * 1.5, here);
 
